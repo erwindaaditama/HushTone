@@ -1,0 +1,1052 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.dsp.AudioDspEngine
+import com.example.model.EqualizerMode
+import com.example.model.EqualizerSettings
+import com.example.model.GRAPHIC_EQ_FREQUENCIES_HZ
+import com.example.model.HighCutConfig
+import com.example.model.LowCutConfig
+import com.example.model.ParametricBandConfig
+import com.example.model.defaultParametricBands
+import com.example.model.formatFrequencyCompact
+import com.example.model.formatFrequencyLabel
+import com.example.model.hasGraphicChanges
+import com.example.model.hasParametricChanges
+import com.example.ui.theme.LiquidGlassCard
+import com.example.ui.theme.LocalLiquidGlass
+import com.example.ui.theme.MonoNumericStyle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+private enum class ParametricNodeTarget(val shortLabel: String) {
+    LOW_CUT("LC"),
+    HIGH_CUT("HC"),
+    BAND_1("1"),
+    BAND_2("2"),
+    BAND_3("3"),
+    BAND_4("4")
+}
+
+@Composable
+fun EqualizerCard(
+    eqSettings: EqualizerSettings,
+    dspEngine: AudioDspEngine,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectMode: (EqualizerMode) -> Unit,
+    onGraphicBandChange: (Int, Float) -> Unit,
+    onResetGraphic: () -> Unit,
+    onUpdateLowCut: (LowCutConfig) -> Unit,
+    onUpdateHighCut: (HighCutConfig) -> Unit,
+    onSelectParametricBand: (Int) -> Unit,
+    onUpdateParametricBand: (ParametricBandConfig) -> Unit,
+    onResetParametric: () -> Unit,
+    onParametricGraphTouchActive: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+
+    LiquidGlassCard(
+        modifier = modifier.fillMaxWidth(),
+        isHighlighted = false
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Equalizer",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = glass.textPrimary
+                )
+
+                Switch(
+                    checked = eqSettings.isEnabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = glass.onAccent,
+                        checkedTrackColor = glass.accentIce,
+                        uncheckedThumbColor = glass.textSecondary,
+                        uncheckedTrackColor = glass.glassInnerCard,
+                        uncheckedBorderColor = glass.glassBorder
+                    ),
+                    modifier = Modifier.testTag("eq_master_toggle")
+                )
+            }
+
+            // Hidden by default when Off; revealed smoothly when toggled On
+            AnimatedVisibility(
+                visible = eqSettings.isEnabled,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.85f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                ) {
+                    // Mode Tabs: GEQ | PEQ
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(glass.glassInnerCard)
+                            .border(1.dp, glass.glassBorder, RoundedCornerShape(16.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        EqualizerMode.entries.forEach { mode ->
+                            val selected = mode == eqSettings.mode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        brush = if (selected) {
+                                            Brush.linearGradient(listOf(glass.accentIce, glass.accentIndigo))
+                                        } else {
+                                            Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                                        }
+                                    )
+                                    .clickable { onSelectMode(mode) }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .testTag(
+                                        if (mode == EqualizerMode.GRAPHIC_11_BAND) "eq_tab_graphic"
+                                        else "eq_tab_parametric"
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) glass.onAccent else glass.textSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    when (eqSettings.mode) {
+                        EqualizerMode.GRAPHIC_11_BAND -> {
+                            Graphic11BandPanel(
+                                eqSettings = eqSettings,
+                                onBandChange = onGraphicBandChange,
+                                onReset = onResetGraphic
+                            )
+                        }
+
+                        EqualizerMode.PARAMETRIC -> {
+                            PureGraphParametricPanel(
+                                eqSettings = eqSettings,
+                                dspEngine = dspEngine,
+                                onUpdateLowCut = onUpdateLowCut,
+                                onUpdateHighCut = onUpdateHighCut,
+                                onSelectBand = onSelectParametricBand,
+                                onUpdateBand = onUpdateParametricBand,
+                                onReset = onResetParametric,
+                                onGraphTouchActive = onParametricGraphTouchActive
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 11-Band Graphic EQ (GEQ) fitting all 11 slim vertical bars across the card width with zero horizontal scroll.
+ * Conditional Reset button expands smoothly below the EQ box so the bars never jump.
+ */
+@Composable
+private fun Graphic11BandPanel(
+    eqSettings: EqualizerSettings,
+    onBandChange: (Int, Float) -> Unit,
+    onReset: () -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val hasChanges = eqSettings.hasGraphicChanges()
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(glass.glassInnerCard)
+                .border(1.dp, glass.glassBorder, RoundedCornerShape(18.dp))
+                .padding(vertical = 12.dp, horizontal = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                GRAPHIC_EQ_FREQUENCIES_HZ.forEachIndexed { index, freqHz ->
+                    val gain = eqSettings.graphicBandsDb.getOrElse(index) { 0f }
+                    SlimVerticalMixerBar(
+                        freqLabel = formatFrequencyCompact(freqHz),
+                        gainDb = gain,
+                        onGainChange = { newGain -> onBandChange(index, newGain) },
+                        onResetBand = { onBandChange(index, 0f) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eq_graphic_band_$index")
+                    )
+                }
+            }
+        }
+
+        // Smoothly expands below the EQ box so the bars remain completely stationary
+        AnimatedVisibility(
+            visible = hasChanges,
+            enter = expandVertically(
+                expandFrom = Alignment.Top,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(),
+            exit = shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                animationSpec = spring(
+                    dampingRatio = 0.9f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ResetPillButton(
+                    label = "Reset EQ",
+                    onClick = onReset,
+                    modifier = Modifier.testTag("eq_graphic_reset")
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SlimVerticalMixerBar(
+    freqLabel: String,
+    gainDb: Float,
+    onGainChange: (Float) -> Unit,
+    onResetBand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+    val haptic = LocalHapticFeedback.current
+    var trackHeightPx by remember { mutableIntStateOf(1) }
+    var currentValue by remember(gainDb) { mutableFloatStateOf(gainDb) }
+
+    val compactDb = remember(gainDb) {
+        val rounded = (gainDb * 10f).roundToInt() / 10f
+        when {
+            rounded > -0.05f && rounded < 0.05f -> "0"
+            rounded % 1f == 0f -> {
+                val intVal = rounded.roundToInt()
+                if (intVal > 0) "+$intVal" else "$intVal"
+            }
+            rounded > 0f -> String.format("+%.1f", rounded)
+            else -> String.format("%.1f", rounded)
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = compactDb,
+            style = MonoNumericStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+            color = if (gainDb > 0.05f || gainDb < -0.05f) glass.accentIce else glass.textSecondary,
+            maxLines = 1,
+            softWrap = false
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(172.dp)
+                .onSizeChanged { trackHeightPx = it.height.coerceAtLeast(1) }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            currentValue = 0f
+                            onResetBand()
+                        },
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentValue = 0f
+                            onResetBand()
+                        },
+                        onTap = { offset ->
+                            val frac = 1f - (offset.y / trackHeightPx.toFloat()).coerceIn(0f, 1f)
+                            val mapped = ((frac * 24f) - 12f).coerceIn(-12f, 12f)
+                            val snapped = (mapped * 2f).roundToInt() / 2f
+                            currentValue = snapped
+                            onGainChange(snapped)
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { currentValue = gainDb },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            val deltaDb = -(dragAmount / trackHeightPx.toFloat()) * 24f
+                            currentValue = (currentValue + deltaDb).coerceIn(-12f, 12f)
+                            val snapped = (currentValue * 10f).roundToInt() / 10f
+                            onGainChange(snapped)
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val trackWidth = 4.dp.toPx()
+                val centerX = size.width / 2f
+                val padY = 10.dp.toPx()
+                val usableHeight = (size.height - padY * 2f).coerceAtLeast(1f)
+                val centerY = padY + usableHeight / 2f
+
+                drawRoundRect(
+                    color = glass.glassBorder,
+                    topLeft = Offset(centerX - trackWidth / 2f, padY),
+                    size = Size(trackWidth, usableHeight),
+                    cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
+                )
+
+                drawLine(
+                    color = glass.textMuted.copy(alpha = 0.65f),
+                    start = Offset(centerX - 7.dp.toPx(), centerY),
+                    end = Offset(centerX + 7.dp.toPx(), centerY),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                val normalized = ((gainDb + 12f) / 24f).coerceIn(0f, 1f)
+                val thumbY = padY + usableHeight * (1f - normalized)
+
+                val fillTop = minOf(centerY, thumbY)
+                val fillHeight = kotlin.math.abs(centerY - thumbY)
+                if (fillHeight > 1f) {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(glass.accentIce, glass.accentIndigo)),
+                        topLeft = Offset(centerX - trackWidth / 2f, fillTop),
+                        size = Size(trackWidth, fillHeight),
+                        cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
+                    )
+                }
+
+                val thumbW = 14.dp.toPx()
+                val thumbH = 9.dp.toPx()
+                drawRoundRect(
+                    color = glass.textPrimary,
+                    topLeft = Offset(centerX - thumbW / 2f, thumbY - thumbH / 2f),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = CornerRadius(4.5.dp.toPx(), 4.5.dp.toPx())
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentValue = 0f
+                        onResetBand()
+                    }
+                )
+                .padding(vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = freqLabel,
+                style = MonoNumericStyle.copy(fontSize = 9.sp),
+                color = glass.textSecondary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+/**
+ * Pure-graph Parametric EQ (PEQ) with zero node selector buttons above the graph:
+ * - All 6 nodes (LC, 1, 2, 3, 4, HC) sit directly inside the graph, starting along the 0 dB center line
+ * - LC and HC stay on the 0 dB center line and move horizontally for cutoff frequency; pinch adjusts Q
+ * - Bands 1-4 drag in 2D (Frequency X, Gain dB Y); pinch adjusts Q
+ * - Long-press any node directly on the graph to reset that node
+ * - Conditional Reset button expands smoothly below the graph box
+ */
+@Composable
+private fun PureGraphParametricPanel(
+    eqSettings: EqualizerSettings,
+    dspEngine: AudioDspEngine,
+    onUpdateLowCut: (LowCutConfig) -> Unit,
+    onUpdateHighCut: (HighCutConfig) -> Unit,
+    onSelectBand: (Int) -> Unit,
+    onUpdateBand: (ParametricBandConfig) -> Unit,
+    onReset: () -> Unit,
+    onGraphTouchActive: (Boolean) -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val viewConfig = LocalViewConfiguration.current
+    val scope = rememberCoroutineScope()
+    val textMeasurer = rememberTextMeasurer()
+
+    DisposableEffect(Unit) {
+        onDispose { onGraphTouchActive(false) }
+    }
+
+    var activeNode by remember {
+        mutableStateOf(
+            when (eqSettings.selectedParametricBand.coerceIn(0, 3)) {
+                0 -> ParametricNodeTarget.BAND_1
+                1 -> ParametricNodeTarget.BAND_2
+                2 -> ParametricNodeTarget.BAND_3
+                else -> ParametricNodeTarget.BAND_4
+            }
+        )
+    }
+
+    val latestSettings by rememberUpdatedState(eqSettings)
+    val latestNode by rememberUpdatedState(activeNode)
+    val hasChanges = eqSettings.hasParametricChanges()
+
+    val selectedEnabled = when (activeNode) {
+        ParametricNodeTarget.LOW_CUT -> eqSettings.lowCut.enabled
+        ParametricNodeTarget.HIGH_CUT -> eqSettings.highCut.enabled
+        ParametricNodeTarget.BAND_1 -> eqSettings.parametricBands[0].enabled
+        ParametricNodeTarget.BAND_2 -> eqSettings.parametricBands[1].enabled
+        ParametricNodeTarget.BAND_3 -> eqSettings.parametricBands[2].enabled
+        ParametricNodeTarget.BAND_4 -> eqSettings.parametricBands[3].enabled
+    }
+
+    val selectedSummary = when (activeNode) {
+        ParametricNodeTarget.LOW_CUT -> {
+            "LC • ${formatFrequencyLabel(eqSettings.lowCut.frequencyHz)} • Q ${String.format("%.2f", eqSettings.lowCut.qFactor)}"
+        }
+        ParametricNodeTarget.HIGH_CUT -> {
+            "HC • ${formatFrequencyLabel(eqSettings.highCut.frequencyHz)} • Q ${String.format("%.2f", eqSettings.highCut.qFactor)}"
+        }
+        else -> {
+            val idx = activeNode.ordinal - ParametricNodeTarget.BAND_1.ordinal
+            val band = eqSettings.parametricBands[idx]
+            "B${idx + 1} • ${formatFrequencyLabel(band.frequencyHz)} • ${String.format("%+.1f dB", band.gainDb)} • Q ${String.format("%.2f", band.qFactor)}"
+        }
+    }
+
+    fun resetSingleNode(node: ParametricNodeTarget) {
+        when (node) {
+            ParametricNodeTarget.LOW_CUT -> onUpdateLowCut(LowCutConfig())
+            ParametricNodeTarget.HIGH_CUT -> onUpdateHighCut(HighCutConfig())
+            else -> {
+                val idx = node.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                val defaults = defaultParametricBands()
+                onUpdateBand(defaults[idx])
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Compact Readout + Active Node On/Bypass Toggle (zero node buttons above graph)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = selectedSummary,
+                style = MaterialTheme.typography.labelMedium.merge(MonoNumericStyle),
+                color = if (selectedEnabled) glass.accentIce else glass.textMuted,
+                modifier = Modifier.weight(1f)
+            )
+
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selectedEnabled) glass.accentIce.copy(alpha = 0.2f)
+                        else glass.glassInnerCard
+                    )
+                    .border(
+                        1.dp,
+                        if (selectedEnabled) glass.accentIce else glass.glassBorder,
+                        RoundedCornerShape(50)
+                    )
+                    .clickable {
+                        when (activeNode) {
+                            ParametricNodeTarget.LOW_CUT ->
+                                onUpdateLowCut(eqSettings.lowCut.copy(enabled = !eqSettings.lowCut.enabled))
+                            ParametricNodeTarget.HIGH_CUT ->
+                                onUpdateHighCut(eqSettings.highCut.copy(enabled = !eqSettings.highCut.enabled))
+                            else -> {
+                                val idx = activeNode.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                val b = eqSettings.parametricBands[idx]
+                                onUpdateBand(b.copy(enabled = !b.enabled))
+                            }
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .testTag("param_selected_toggle"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (selectedEnabled) "On" else "Bypass",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selectedEnabled) glass.accentIce else glass.textSecondary
+                )
+            }
+        }
+
+        // Interactive Frequency Response Graph (LC, 1, 2, 3, 4, HC on 0 dB center line)
+        var canvasSize by remember { mutableStateOf(Size(1f, 1f)) }
+        val hitRadiusPx = with(density) { 36.dp.toPx() }
+        val edgePadPx = with(density) { 18.dp.toPx() }
+        val minLog = remember { ln(20.0) }
+        val maxLog = remember { ln(20000.0) }
+
+        fun freqToX(freqHz: Float, width: Float): Float {
+            val usableW = (width - edgePadPx * 2f).coerceAtLeast(1f)
+            val frac = ((ln(freqHz.coerceIn(20f, 20000f).toDouble()) - minLog) / (maxLog - minLog)).toFloat()
+            return (edgePadPx + frac * usableW).coerceIn(edgePadPx, (width - edgePadPx).coerceAtLeast(edgePadPx))
+        }
+
+        fun xToFreq(x: Float, width: Float): Float {
+            val usableW = (width - edgePadPx * 2f).coerceAtLeast(1f)
+            val frac = ((x - edgePadPx) / usableW).coerceIn(0f, 1f)
+            return exp(minLog + frac * (maxLog - minLog)).toFloat()
+        }
+
+        fun dbToY(db: Float, height: Float): Float {
+            val clamped = db.coerceIn(-15f, 15f)
+            return ((0.5f - clamped / 30f) * height).coerceIn(0f, height)
+        }
+
+        fun yToDb(y: Float, height: Float): Float {
+            val norm = (0.5f - (y / height.coerceAtLeast(1f))) * 30f
+            return norm.coerceIn(-12f, 12f)
+        }
+
+        // LC and HC are anchored directly along the 0 dB horizontal center line alongside bands 1..4
+        fun nodePosition(target: ParametricNodeTarget, settings: EqualizerSettings, size: Size): Offset {
+            val centerY = dbToY(0f, size.height)
+            return when (target) {
+                ParametricNodeTarget.LOW_CUT -> Offset(
+                    x = freqToX(settings.lowCut.frequencyHz, size.width),
+                    y = centerY
+                )
+                ParametricNodeTarget.HIGH_CUT -> Offset(
+                    x = freqToX(settings.highCut.frequencyHz, size.width),
+                    y = centerY
+                )
+                else -> {
+                    val idx = target.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                    val band = settings.parametricBands[idx]
+                    Offset(
+                        x = freqToX(band.frequencyHz, size.width),
+                        y = dbToY(band.gainDb, size.height)
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(256.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(glass.glassInnerCard)
+                .border(1.dp, glass.glassBorder, RoundedCornerShape(18.dp))
+                .onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        var prevPinchDist: Float? = null
+                        var downOrigin: Offset? = null
+                        var longPressJob: Job? = null
+                        var longPressFired = false
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    onGraphTouchActive(false)
+                                    longPressJob?.cancel()
+                                    longPressJob = null
+                                    prevPinchDist = null
+                                    downOrigin = null
+                                    longPressFired = false
+                                    continue
+                                }
+
+                                onGraphTouchActive(true)
+
+                                if (pressed.size >= 2) {
+                                    longPressJob?.cancel()
+                                    longPressJob = null
+                                    downOrigin = null
+                                    val p0 = pressed[0].position
+                                    val p1 = pressed[1].position
+                                    val dist = hypot(p0.x - p1.x, p0.y - p1.y).coerceAtLeast(10f)
+                                    val lastDist = prevPinchDist
+                                    if (lastDist != null && lastDist > 10f) {
+                                        val ratio = (dist / lastDist).coerceIn(0.85f, 1.18f)
+                                        val settings = latestSettings
+                                        when (val node = latestNode) {
+                                            ParametricNodeTarget.LOW_CUT -> {
+                                                val nextQ = (settings.lowCut.qFactor / ratio).coerceIn(0.5f, 4.0f)
+                                                onUpdateLowCut(
+                                                    settings.lowCut.copy(
+                                                        enabled = true,
+                                                        qFactor = (nextQ * 100f).roundToInt() / 100f
+                                                    )
+                                                )
+                                            }
+                                            ParametricNodeTarget.HIGH_CUT -> {
+                                                val nextQ = (settings.highCut.qFactor / ratio).coerceIn(0.5f, 4.0f)
+                                                onUpdateHighCut(
+                                                    settings.highCut.copy(
+                                                        enabled = true,
+                                                        qFactor = (nextQ * 100f).roundToInt() / 100f
+                                                    )
+                                                )
+                                            }
+                                            else -> {
+                                                val idx = node.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                                val band = settings.parametricBands[idx]
+                                                val nextQ = (band.qFactor / ratio).coerceIn(0.3f, 10.0f)
+                                                onUpdateBand(
+                                                    band.copy(
+                                                        enabled = true,
+                                                        qFactor = (nextQ * 100f).roundToInt() / 100f
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                    prevPinchDist = dist
+                                    pressed.forEach { it.consume() }
+                                } else {
+                                    prevPinchDist = null
+                                    val change = pressed[0]
+                                    val settings = latestSettings
+
+                                    if (!change.previousPressed && change.pressed) {
+                                        longPressFired = false
+                                        downOrigin = change.position
+
+                                        var hitNode: ParametricNodeTarget? = null
+                                        var minDist = Float.MAX_VALUE
+                                        ParametricNodeTarget.entries.forEach { target ->
+                                            val nodePos = nodePosition(target, settings, canvasSize)
+                                            val d = hypot(change.position.x - nodePos.x, change.position.y - nodePos.y)
+                                            if (d < hitRadiusPx && d < minDist) {
+                                                minDist = d
+                                                hitNode = target
+                                            }
+                                        }
+
+                                        hitNode?.let { matched ->
+                                            activeNode = matched
+                                            if (matched.ordinal >= ParametricNodeTarget.BAND_1.ordinal) {
+                                                onSelectBand(matched.ordinal - ParametricNodeTarget.BAND_1.ordinal)
+                                            }
+
+                                            longPressJob?.cancel()
+                                            longPressJob = scope.launch {
+                                                delay(viewConfig.longPressTimeoutMillis)
+                                                longPressFired = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                resetSingleNode(matched)
+                                            }
+                                        }
+                                    }
+
+                                    val origin = downOrigin
+                                    val movedDist = if (origin != null) {
+                                        hypot(change.position.x - origin.x, change.position.y - origin.y)
+                                    } else {
+                                        0f
+                                    }
+
+                                    if (movedDist > viewConfig.touchSlop) {
+                                        longPressJob?.cancel()
+                                        longPressJob = null
+                                    }
+
+                                    if (!longPressFired && change.position != change.previousPosition && movedDist > 1f) {
+                                        val pos = change.position
+                                        when (val node = latestNode) {
+                                            // LC & HC move horizontally only along the 0 dB center line
+                                            ParametricNodeTarget.LOW_CUT -> {
+                                                val freq = xToFreq(pos.x, canvasSize.width).coerceIn(20f, 500f)
+                                                onUpdateLowCut(
+                                                    settings.lowCut.copy(
+                                                        enabled = true,
+                                                        frequencyHz = freq.roundToInt().toFloat()
+                                                    )
+                                                )
+                                            }
+                                            ParametricNodeTarget.HIGH_CUT -> {
+                                                val freq = xToFreq(pos.x, canvasSize.width).coerceIn(1000f, 20000f)
+                                                onUpdateHighCut(
+                                                    settings.highCut.copy(
+                                                        enabled = true,
+                                                        frequencyHz = freq.roundToInt().toFloat()
+                                                    )
+                                                )
+                                            }
+                                            else -> {
+                                                val idx = node.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                                val band = settings.parametricBands[idx]
+                                                val freq = xToFreq(pos.x, canvasSize.width).coerceIn(20f, 20000f)
+                                                val gain = yToDb(pos.y, canvasSize.height)
+                                                onUpdateBand(
+                                                    band.copy(
+                                                        enabled = true,
+                                                        frequencyHz = freq.roundToInt().toFloat(),
+                                                        gainDb = (gain * 10f).roundToInt() / 10f
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                    change.consume()
+                                }
+                            }
+                        } finally {
+                            longPressJob?.cancel()
+                            onGraphTouchActive(false)
+                        }
+                    }
+                }
+                .testTag("parametric_interactive_graph")
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val midY = h / 2f
+
+                // Horizontal dB Grid Lines (+12, +6, 0, -6, -12)
+                listOf(-12f, -6f, 0f, 6f, 12f).forEach { dbLine ->
+                    val y = dbToY(dbLine, h)
+                    drawLine(
+                        color = if (dbLine == 0f) glass.glassBorder.copy(alpha = 0.85f)
+                        else glass.glassBorder.copy(alpha = 0.4f),
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = if (dbLine == 0f) 1.3.dp.toPx() else 0.8.dp.toPx()
+                    )
+                }
+
+                // Vertical Log Frequency Grid Lines (100 Hz, 1 kHz, 10 kHz)
+                listOf(100f to "100", 1000f to "1k", 10000f to "10k").forEach { (hz, label) ->
+                    val x = freqToX(hz, w)
+                    drawLine(
+                        color = glass.glassBorder.copy(alpha = 0.4f),
+                        start = Offset(x, 0f),
+                        end = Offset(x, h),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                    drawFreqLabel(
+                        textMeasurer = textMeasurer,
+                        text = label,
+                        x = x + 3.dp.toPx(),
+                        y = h - 16.dp.toPx(),
+                        color = glass.textMuted
+                    )
+                }
+
+                // Combined Frequency Response Curve
+                val steps = 84
+                val curvePath = Path()
+                val fillPath = Path()
+
+                for (i in 0..steps) {
+                    val frac = i / steps.toFloat()
+                    val freq = exp(minLog + frac * (maxLog - minLog))
+                    val db = dspEngine.computeCombinedResponseDb(freq, eqSettings).toFloat()
+                    val x = when (i) {
+                        0 -> 0f
+                        steps -> w
+                        else -> freqToX(freq.toFloat(), w)
+                    }
+                    val y = dbToY(db, h)
+                    if (i == 0) {
+                        curvePath.moveTo(x, y)
+                        fillPath.moveTo(x, midY)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        curvePath.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                fillPath.lineTo(w, midY)
+                fillPath.close()
+
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            glass.accentIce.copy(alpha = 0.28f),
+                            glass.accentIndigo.copy(alpha = 0.04f)
+                        )
+                    )
+                )
+                drawPath(
+                    path = curvePath,
+                    brush = Brush.horizontalGradient(listOf(glass.accentIce, glass.accentIndigo)),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+
+                // Draw All 6 Interactive Control Nodes Directly on Canvas (LC, 1..4, HC)
+                ParametricNodeTarget.entries.forEach { target ->
+                    val pos = nodePosition(target, eqSettings, size)
+                    val isSelected = target == activeNode
+                    val isNodeEnabled = when (target) {
+                        ParametricNodeTarget.LOW_CUT -> eqSettings.lowCut.enabled
+                        ParametricNodeTarget.HIGH_CUT -> eqSettings.highCut.enabled
+                        else -> eqSettings.parametricBands[target.ordinal - ParametricNodeTarget.BAND_1.ordinal].enabled
+                    }
+
+                    val nodeRadius = if (isSelected) 13.dp.toPx() else 10.dp.toPx()
+                    val nodeColor = when {
+                        isSelected -> glass.accentIce
+                        isNodeEnabled -> glass.accentIndigo
+                        else -> glass.textMuted
+                    }
+
+                    if (isSelected) {
+                        drawCircle(
+                            color = glass.accentIce.copy(alpha = 0.25f),
+                            radius = 22.dp.toPx(),
+                            center = pos
+                        )
+                    }
+
+                    drawCircle(
+                        color = if (isNodeEnabled) nodeColor else glass.glassSurfaceElevated,
+                        radius = nodeRadius,
+                        center = pos
+                    )
+                    drawCircle(
+                        color = if (isSelected) glass.textPrimary else nodeColor,
+                        radius = nodeRadius,
+                        center = pos,
+                        style = Stroke(width = if (isSelected) 2.dp.toPx() else 1.2.dp.toPx())
+                    )
+
+                    val layout = textMeasurer.measure(
+                        text = target.shortLabel,
+                        style = TextStyle(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isNodeEnabled) glass.onAccent else glass.textSecondary
+                        )
+                    )
+                    drawText(
+                        textLayoutResult = layout,
+                        topLeft = Offset(
+                            pos.x - layout.size.width / 2f,
+                            pos.y - layout.size.height / 2f
+                        )
+                    )
+                }
+            }
+        }
+
+        // Smoothly expands below the graph box so the graph never jumps
+        AnimatedVisibility(
+            visible = hasChanges,
+            enter = expandVertically(
+                expandFrom = Alignment.Top,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(),
+            exit = shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                animationSpec = spring(
+                    dampingRatio = 0.9f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeOut()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ResetPillButton(
+                    label = "Reset EQ",
+                    onClick = onReset,
+                    modifier = Modifier.testTag("eq_parametric_reset")
+                )
+            }
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFreqLabel(
+    textMeasurer: TextMeasurer,
+    text: String,
+    x: Float,
+    y: Float,
+    color: Color
+) {
+    val result = textMeasurer.measure(
+        text = text,
+        style = MonoNumericStyle.copy(fontSize = 9.sp, color = color)
+    )
+    drawText(
+        textLayoutResult = result,
+        topLeft = Offset(
+            x.coerceAtMost(size.width - result.size.width - 4f),
+            y.coerceAtLeast(2f)
+        )
+    )
+}
+
+@Composable
+private fun ResetPillButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+    Box(
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(glass.glassInnerCard)
+            .border(1.dp, glass.glassBorder, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = label,
+                tint = glass.accentIce,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = glass.textPrimary
+            )
+        }
+    }
+}

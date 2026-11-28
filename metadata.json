@@ -1,0 +1,6 @@
+{
+  "name": "HushTone",
+  "description": "Generator suara White, Pink, dan Brown Noise 100% offline berbasis AudioTrack PCM 16-bit 44.100 Hz dengan filter Biquad IIR DSP (11-Band & Parametric EQ), Sleep Timer, dan Liquid Glass UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

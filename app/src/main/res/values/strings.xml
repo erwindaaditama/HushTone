@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">HushTone</string>
+    <string name="notif_channel_name">Audio Playback</string>
+    <string name="notif_channel_description">Background ambient noise playback control</string>
+    <string name="notif_action_stop">Stop</string>
+    <string name="cd_close_menu">Close side menu</string>
+    <string name="cd_play_pause">Play or stop noise</string>
+    <string name="cd_volume_icon">Master volume</string>
+</resources>

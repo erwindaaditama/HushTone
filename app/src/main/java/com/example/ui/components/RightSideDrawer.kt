@@ -1,0 +1,586 @@
+package com.example.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.ThemePreference
+import com.example.ui.theme.LiquidGlassBlurredSurface
+import com.example.ui.theme.LocalLiquidGlass
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+@Stable
+class RightDrawerController(
+    private val scope: CoroutineScope
+) {
+    internal var widthPx: Float = 900f
+    internal val offsetPx = Animatable(900f)
+    private var initialized = false
+
+    fun updateWidth(newWidthPx: Float) {
+        if (newWidthPx <= 0f) return
+        val wasOpen = initialized && offsetPx.value < widthPx * 0.5f
+        widthPx = newWidthPx
+        if (!initialized) {
+            initialized = true
+            scope.launch { offsetPx.snapTo(newWidthPx) }
+        } else if (!wasOpen && !offsetPx.isRunning) {
+            scope.launch { offsetPx.snapTo(newWidthPx) }
+        }
+    }
+
+    val openFraction: Float
+        get() = if (widthPx <= 0f) 0f else (1f - (offsetPx.value / widthPx)).coerceIn(0f, 1f)
+
+    fun open() {
+        scope.launch {
+            offsetPx.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    fun close() {
+        scope.launch {
+            offsetPx.animateTo(
+                targetValue = widthPx,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    internal fun dragBy(deltaX: Float) {
+        val next = (offsetPx.value + deltaX).coerceIn(0f, widthPx)
+        scope.launch { offsetPx.snapTo(next) }
+    }
+
+    internal fun settleAfterDrag(lastDeltaX: Float) {
+        val shouldOpen = when {
+            lastDeltaX < -6f -> true
+            lastDeltaX > 6f -> false
+            else -> offsetPx.value < widthPx * 0.62f
+        }
+        if (shouldOpen) open() else close()
+    }
+}
+
+@Composable
+fun rememberRightDrawerController(): RightDrawerController {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { RightDrawerController(scope) }
+}
+
+/**
+ * Screen-wide right-to-left swipe detector that opens [controller] 1:1 with the user's finger.
+ * Yields automatically whenever [isExcludedControlActive] is true (e.g., Volume bar or PEQ graph)
+ * or when a child has already claimed/consumed the gesture.
+ */
+fun Modifier.rightDrawerSwipeTarget(
+    controller: RightDrawerController,
+    isExcludedControlActive: Boolean
+): Modifier = composed {
+    val viewConfig = LocalViewConfiguration.current
+    val excludedState by rememberUpdatedState(isExcludedControlActive)
+
+    pointerInput(controller) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (excludedState || controller.openFraction > 0.02f) {
+                return@awaitEachGesture
+            }
+
+            val startPos = down.position
+            var startedDrawerDrag = false
+            var lastX = startPos.x
+            var lastDeltaX = 0f
+
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                if (change == null || !change.pressed) {
+                    if (startedDrawerDrag) {
+                        controller.settleAfterDrag(lastDeltaX)
+                    }
+                    break
+                }
+
+                if (excludedState || change.isConsumed) {
+                    if (startedDrawerDrag) {
+                        controller.settleAfterDrag(lastDeltaX)
+                    }
+                    break
+                }
+
+                val currentPos = change.position
+                val totalDx = currentPos.x - startPos.x
+                val totalDy = currentPos.y - startPos.y
+
+                if (!startedDrawerDrag) {
+                    if (abs(totalDy) > viewConfig.touchSlop && abs(totalDy) >= abs(totalDx)) {
+                        // Vertical scroll or vertical GEQ bar drag owns this gesture
+                        break
+                    }
+                    if (totalDx < -viewConfig.touchSlop && abs(totalDx) > abs(totalDy) * 1.35f) {
+                        startedDrawerDrag = true
+                        change.consume()
+                        val initialStep = currentPos.x - lastX
+                        lastDeltaX = initialStep
+                        controller.dragBy(initialStep)
+                    }
+                } else {
+                    change.consume()
+                    val step = currentPos.x - lastX
+                    lastDeltaX = step
+                    controller.dragBy(step)
+                }
+
+                lastX = currentPos.x
+            }
+        }
+    }
+}
+
+/**
+ * Interactive right-side Liquid Glass drawer tracking the user's touch position 1:1
+ * with real-time blurred backdrop behind the drawer panel.
+ * Menu order: Theme options (no heading) -> Notification -> Ambient -> User Guide.
+ */
+@Composable
+fun RightSideDrawerOverlay(
+    controller: RightDrawerController,
+    backdropLayer: GraphicsLayer?,
+    rootOriginInRoot: Offset,
+    themePreference: ThemePreference,
+    notificationsEnabled: Boolean,
+    ambientEnabled: Boolean,
+    onSelectTheme: (ThemePreference) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onToggleAmbient: (Boolean) -> Unit,
+    onOpenUserGuide: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val rootWidthPx = with(density) { maxWidth.toPx() }
+        val maxDrawerDp = minOf(maxWidth * 0.84f, 330.dp)
+        val drawerWidthPx = with(density) { maxDrawerDp.toPx() }
+
+        LaunchedEffect(drawerWidthPx) {
+            controller.updateWidth(drawerWidthPx)
+        }
+
+        val fraction = controller.openFraction
+        val isInteractiveOpen = fraction > 0.02f
+
+        BackHandler(enabled = isInteractiveOpen) {
+            controller.close()
+        }
+
+        var lastDragDelta by remember { mutableFloatStateOf(0f) }
+
+        if (fraction > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glass.scrim.copy(alpha = glass.scrim.alpha * fraction))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { controller.close() }
+                    .pointerInput(drawerWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { lastDragDelta = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                lastDragDelta = dragAmount
+                                controller.dragBy(dragAmount)
+                            },
+                            onDragEnd = { controller.settleAfterDrag(lastDragDelta) },
+                            onDragCancel = { controller.settleAfterDrag(lastDragDelta) }
+                        )
+                    }
+            )
+        }
+
+        if (fraction > 0.001f || controller.offsetPx.isRunning) {
+            val drawerShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+            val drawerFill = lerp(Color(0xE005070C), Color(0x6CE6F0FC), glass.lightProgress)
+            val drawerHighlightTop = lerp(Color(0x0AFFFFFF), Color(0x90FFFFFF), glass.lightProgress)
+            val drawerHighlightBottom = lerp(Color(0x02FFFFFF), Color(0x20FFFFFF), glass.lightProgress)
+            LiquidGlassBlurredSurface(
+                backdropLayer = backdropLayer,
+                rootOriginInRoot = rootOriginInRoot,
+                shape = drawerShape,
+                manualOffsetInRoot = {
+                    Offset(
+                        x = (rootWidthPx - drawerWidthPx) + controller.offsetPx.value,
+                        y = 0f
+                    )
+                },
+                surfaceFillOverride = drawerFill,
+                highlightTopOverride = drawerHighlightTop,
+                highlightBottomOverride = drawerHighlightBottom,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(maxDrawerDp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = controller.offsetPx.value
+                    }
+                    .pointerInput(drawerWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { lastDragDelta = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                lastDragDelta = dragAmount
+                                controller.dragBy(dragAmount)
+                            },
+                            onDragEnd = { controller.settleAfterDrag(lastDragDelta) },
+                            onDragCancel = { controller.settleAfterDrag(lastDragDelta) }
+                        )
+                    }
+                    .testTag("right_side_drawer")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Menu",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = glass.textPrimary
+                        )
+                        IconButton(
+                            onClick = { controller.close() },
+                            modifier = Modifier.testTag("drawer_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_close_menu),
+                                tint = glass.textPrimary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // 1. Theme options directly (no Theme header)
+                        ThemeSwitcherSection(
+                            themePreference = themePreference,
+                            onSelectTheme = onSelectTheme
+                        )
+
+                        // 2. Notification
+                        DrawerToggleRow(
+                            icon = Icons.Outlined.NotificationsActive,
+                            label = "Notification",
+                            checked = notificationsEnabled,
+                            onCheckedChange = onToggleNotifications,
+                            toggleTestTag = "drawer_notification_toggle"
+                        )
+
+                        // 3. Ambient
+                        DrawerToggleRow(
+                            icon = Icons.Outlined.Lightbulb,
+                            label = "Ambient",
+                            checked = ambientEnabled,
+                            onCheckedChange = onToggleAmbient,
+                            toggleTestTag = "drawer_ambient_toggle"
+                        )
+
+                        // 4. User Guide
+                        UserGuideMenuButton(
+                            onClick = {
+                                controller.close()
+                                onOpenUserGuide()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSwitcherSection(
+    themePreference: ThemePreference,
+    onSelectTheme: (ThemePreference) -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(drawerCardBg)
+            .border(1.dp, glass.glassBorder, RoundedCornerShape(20.dp))
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ThemeOptionButton(
+            label = "System",
+            icon = Icons.Rounded.BrightnessAuto,
+            selected = themePreference == ThemePreference.SYSTEM,
+            onClick = { onSelectTheme(ThemePreference.SYSTEM) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("theme_option_system")
+        )
+        ThemeOptionButton(
+            label = "Dark",
+            icon = Icons.Outlined.DarkMode,
+            selected = themePreference == ThemePreference.DARK,
+            onClick = { onSelectTheme(ThemePreference.DARK) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("theme_option_dark")
+        )
+        ThemeOptionButton(
+            label = "Light",
+            icon = Icons.Outlined.LightMode,
+            selected = themePreference == ThemePreference.LIGHT,
+            onClick = { onSelectTheme(ThemePreference.LIGHT) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("theme_option_light")
+        )
+    }
+}
+
+@Composable
+private fun ThemeOptionButton(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+    val shape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(
+                if (selected) glass.accentIce.copy(alpha = 0.2f)
+                else lerp(Color(0xB30D111A), Color(0x3DFFFFFF), glass.lightProgress)
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) glass.accentIce else glass.glassBorder,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) glass.accentIce else glass.textSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) glass.textPrimary else glass.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun DrawerToggleRow(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    toggleTestTag: String
+) {
+    val glass = LocalLiquidGlass.current
+    val shape = RoundedCornerShape(20.dp)
+    val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clip(shape)
+            .background(drawerCardBg)
+            .border(1.dp, glass.glassBorder, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = glass.accentIce,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = glass.textPrimary
+            )
+        }
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = glass.onAccent,
+                checkedTrackColor = glass.accentIce,
+                uncheckedThumbColor = glass.textSecondary,
+                uncheckedTrackColor = glass.glassSurface,
+                uncheckedBorderColor = glass.glassBorder
+            ),
+            modifier = Modifier.testTag(toggleTestTag)
+        )
+    }
+}
+
+@Composable
+private fun UserGuideMenuButton(
+    onClick: () -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val shape = RoundedCornerShape(20.dp)
+    val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clip(shape)
+            .background(drawerCardBg)
+            .border(1.dp, glass.glassBorder, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .testTag("drawer_user_guide_button"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.MenuBook,
+            contentDescription = "User Guide",
+            tint = glass.accentIce,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = "User Guide",
+            style = MaterialTheme.typography.titleMedium,
+            color = glass.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = "Open User Guide",
+            tint = glass.textSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
