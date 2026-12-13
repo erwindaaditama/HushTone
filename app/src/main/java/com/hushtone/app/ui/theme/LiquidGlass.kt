@@ -227,7 +227,8 @@ fun LiquidGlassBlurredSurface(
     val glass = LocalLiquidGlass.current
     var measuredOffset by remember { mutableStateOf(Offset.Zero) }
     val borderColor = if (isHighlighted) glass.glassBorderActive else glass.glassBorder
-    val canRealBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
+    val blurBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropLayer else null
+    val canRealBlur = blurBackdrop != null
 
     val glassFill = surfaceFillOverride ?: if (canRealBlur) {
         lerp(Color(0x9410141E), Color(0x6EEDF4FF), glass.lightProgress)
@@ -244,16 +245,16 @@ fun LiquidGlassBlurredSurface(
             }
             .clip(shape)
     ) {
-        if (canRealBlur && backdropLayer != null) {
+        if (blurBackdrop != null) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                     .drawBehind {
-                        if (backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
+                        if (blurBackdrop.size.width > 0 && blurBackdrop.size.height > 0) {
                             val offset = manualOffsetInRoot?.invoke() ?: measuredOffset
                             translate(-offset.x, -offset.y) {
-                                drawLayer(backdropLayer)
+                                drawLayer(blurBackdrop)
                             }
                         }
                     }
