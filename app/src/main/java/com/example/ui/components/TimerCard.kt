@@ -79,6 +79,7 @@ import com.example.model.TimerState
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LocalLiquidGlass
 import com.example.ui.theme.MonoNumericStyle
+import com.example.ui.theme.tvFocusAppearance
 
 private const val PRESET_15M_MS = 15L * 60_000L
 private const val PRESET_30M_MS = 30L * 60_000L
@@ -382,12 +383,14 @@ fun TimerCard(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .tvFocusAppearance(shape = RoundedCornerShape(14.dp), cornerRadius = 14.dp, focusedScale = 1.01f)
                                     .testTag("timer_custom_single_input")
                             )
 
                             Box(
                                 modifier = Modifier
                                     .height(54.dp)
+                                    .tvFocusAppearance(shape = RoundedCornerShape(14.dp), cornerRadius = 14.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         brush = if (canStartCustom) {
@@ -495,6 +498,7 @@ private fun SlidingUnitToggle(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .tvFocusAppearance(shape = RoundedCornerShape(11.dp), cornerRadius = 11.dp, focusedScale = 1.015f)
                         .clip(RoundedCornerShape(11.dp))
                         .clickable { onSelectUnit(unit) }
                         .testTag("timer_unit_${unit.name.lowercase()}"),
@@ -524,6 +528,7 @@ private fun TimerPill(
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 14.dp)
             .clip(shape)
             .background(
                 if (isSelected) glass.accentIce.copy(alpha = 0.22f)

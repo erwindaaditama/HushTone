@@ -6,6 +6,7 @@ import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -64,6 +67,8 @@ import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LiquidGlassBlurredSurface
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LocalLiquidGlass
+import com.example.ui.theme.rememberIsTvDevice
+import com.example.ui.theme.tvFocusAppearance
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -72,13 +77,21 @@ fun UserGuideScreen(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val isTvDevice = rememberIsTvDevice()
     val density = LocalDensity.current
     val overscrollState = rememberRubberBandOverscrollState()
     val backdropLayer = rememberGraphicsLayer()
+    val backFocusRequester = remember { FocusRequester() }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = with(density) { headerHeightPx.toDp() }
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    androidx.compose.runtime.LaunchedEffect(isTvDevice) {
+        if (isTvDevice) {
+            runCatching { backFocusRequester.requestFocus() }
+        }
+    }
 
     BackHandler(onBack = onBack)
 
@@ -107,16 +120,16 @@ fun UserGuideScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 620.dp)
+                        .widthIn(max = if (isTvDevice) 820.dp else 620.dp)
                         .nestedScroll(overscrollState.connection)
                         .graphicsLayer {
                             translationY = overscrollState.offsetY.value
                         },
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
+                        start = if (isTvDevice) 48.dp else 16.dp,
+                        end = if (isTvDevice) 48.dp else 16.dp,
                         top = (if (headerHeightPx > 0) headerHeightDp + 14.dp else 96.dp),
-                        bottom = navBottomPadding + 28.dp
+                        bottom = navBottomPadding + if (isTvDevice) 36.dp else 28.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -202,18 +215,23 @@ fun UserGuideScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (isTvDevice) 48.dp else 16.dp,
+                        vertical = if (isTvDevice) 16.dp else 12.dp
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 620.dp),
+                        .widthIn(max = if (isTvDevice) 820.dp else 620.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .focusRequester(backFocusRequester)
+                            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.06f)
                             .clip(CircleShape)
                             .background(glass.glassInnerCard)
                             .border(1.dp, glass.glassBorder, CircleShape)
@@ -251,7 +269,12 @@ private fun GuideSectionCard(
 ) {
     val glass = LocalLiquidGlass.current
 
-    LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+    LiquidGlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvFocusAppearance(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, focusedScale = 1.01f)
+            .focusable()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

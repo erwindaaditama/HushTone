@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -13,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,10 +61,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
@@ -86,6 +94,8 @@ import com.example.model.hasParametricChanges
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LocalLiquidGlass
 import com.example.ui.theme.MonoNumericStyle
+import com.example.ui.theme.rememberIsTvDevice
+import com.example.ui.theme.tvFocusAppearance
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -151,7 +161,13 @@ fun EqualizerCard(
                         uncheckedTrackColor = glass.glassInnerCard,
                         uncheckedBorderColor = glass.glassBorder
                     ),
-                    modifier = Modifier.testTag("eq_master_toggle")
+                    modifier = Modifier
+                        .tvFocusAppearance(
+                            shape = RoundedCornerShape(50),
+                            cornerRadius = 18.dp,
+                            focusedScale = 1.06f
+                        )
+                        .testTag("eq_master_toggle")
                 )
             }
 
@@ -187,6 +203,7 @@ fun EqualizerCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 44.dp)
+                                    .tvFocusAppearance(shape = RoundedCornerShape(12.dp), cornerRadius = 12.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         brush = if (selected) {
@@ -331,6 +348,7 @@ private fun SlimVerticalMixerBar(
     val haptic = LocalHapticFeedback.current
     var trackHeightPx by remember { mutableIntStateOf(1) }
     var currentValue by remember(gainDb) { mutableFloatStateOf(gainDb) }
+    var isEditing by remember { mutableStateOf(false) }
 
     val compactDb = remember(gainDb) {
         val rounded = (gainDb * 10f).roundToInt() / 10f
@@ -345,8 +363,74 @@ private fun SlimVerticalMixerBar(
         }
     }
 
+    val bandShape = RoundedCornerShape(10.dp)
+
     Column(
-        modifier = modifier,
+        modifier = modifier
+            .onFocusChanged { if (!it.isFocused) isEditing = false }
+            .tvFocusAppearance(
+                shape = bandShape,
+                cornerRadius = 10.dp,
+                focusedScale = 1.03f,
+                ringColorOverride = if (isEditing) glass.accentIce else null
+            )
+            .clip(bandShape)
+            .background(if (isEditing) glass.accentIce.copy(alpha = 0.14f) else Color.Transparent)
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                    AndroidKeyEvent.KEYCODE_ENTER,
+                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        isEditing = !isEditing
+                        true
+                    }
+                    AndroidKeyEvent.KEYCODE_BACK,
+                    AndroidKeyEvent.KEYCODE_ESCAPE -> {
+                        if (isEditing) {
+                            isEditing = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        if (isEditing) {
+                            val next = (((gainDb + 0.5f) * 2f).roundToInt() / 2f).coerceIn(-12f, 12f)
+                            currentValue = next
+                            onGainChange(next)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (isEditing) {
+                            val next = (((gainDb - 0.5f) * 2f).roundToInt() / 2f).coerceIn(-12f, 12f)
+                            currentValue = next
+                            onGainChange(next)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> isEditing
+                    AndroidKeyEvent.KEYCODE_DEL,
+                    AndroidKeyEvent.KEYCODE_FORWARD_DEL -> {
+                        if (isEditing) {
+                            currentValue = 0f
+                            onResetBand()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+            .focusable()
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -572,6 +656,7 @@ private fun PureGraphParametricPanel(
             Box(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
+                    .tvFocusAppearance(shape = RoundedCornerShape(50), cornerRadius = 18.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (selectedEnabled) glass.accentIce.copy(alpha = 0.2f)
@@ -604,6 +689,130 @@ private fun PureGraphParametricPanel(
                     style = MaterialTheme.typography.labelMedium,
                     color = if (selectedEnabled) glass.accentIce else glass.textSecondary
                 )
+            }
+        }
+
+        // D-Pad Node Selector & Adjustment Strip (shown on Android TV / keyboard navigation)
+        val isTvDevice = rememberIsTvDevice()
+        val inputModeManager = LocalInputModeManager.current
+        if (isTvDevice || inputModeManager.inputMode != InputMode.Touch) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ParametricNodeTarget.entries.forEach { target ->
+                    val isSelected = target == activeNode
+                    var isAdjustingNode by remember(target) { mutableStateOf(false) }
+                    val pillShape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .onFocusChanged { focusState ->
+                                if (focusState.isFocused) {
+                                    activeNode = target
+                                    if (target.ordinal >= ParametricNodeTarget.BAND_1.ordinal) {
+                                        onSelectBand(target.ordinal - ParametricNodeTarget.BAND_1.ordinal)
+                                    }
+                                } else {
+                                    isAdjustingNode = false
+                                }
+                            }
+                            .tvFocusAppearance(
+                                shape = pillShape,
+                                cornerRadius = 12.dp,
+                                ringColorOverride = if (isAdjustingNode) glass.accentIce else null
+                            )
+                            .clip(pillShape)
+                            .background(
+                                when {
+                                    isAdjustingNode -> glass.accentIce.copy(alpha = 0.28f)
+                                    isSelected -> glass.accentIndigo.copy(alpha = 0.22f)
+                                    else -> glass.glassInnerCard
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected || isAdjustingNode) glass.accentIce else glass.glassBorder,
+                                pillShape
+                            )
+                            .onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                when (event.nativeKeyEvent.keyCode) {
+                                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                                    AndroidKeyEvent.KEYCODE_ENTER,
+                                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                        isAdjustingNode = !isAdjustingNode
+                                        true
+                                    }
+                                    AndroidKeyEvent.KEYCODE_BACK,
+                                    AndroidKeyEvent.KEYCODE_ESCAPE -> {
+                                        if (isAdjustingNode) {
+                                            isAdjustingNode = false
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        if (!isAdjustingNode) return@onKeyEvent false
+                                        val stepFactor = if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1.08f else 1f / 1.08f
+                                        when (target) {
+                                            ParametricNodeTarget.LOW_CUT -> {
+                                                val nextFreq = (eqSettings.lowCut.frequencyHz * stepFactor).coerceIn(20f, 500f)
+                                                onUpdateLowCut(eqSettings.lowCut.copy(enabled = true, frequencyHz = nextFreq.roundToInt().toFloat()))
+                                            }
+                                            ParametricNodeTarget.HIGH_CUT -> {
+                                                val nextFreq = (eqSettings.highCut.frequencyHz * stepFactor).coerceIn(1000f, 20000f)
+                                                onUpdateHighCut(eqSettings.highCut.copy(enabled = true, frequencyHz = nextFreq.roundToInt().toFloat()))
+                                            }
+                                            else -> {
+                                                val idx = target.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                                val band = eqSettings.parametricBands[idx]
+                                                val nextFreq = (band.frequencyHz * stepFactor).coerceIn(20f, 20000f)
+                                                onUpdateBand(band.copy(enabled = true, frequencyHz = nextFreq.roundToInt().toFloat()))
+                                            }
+                                        }
+                                        true
+                                    }
+                                    AndroidKeyEvent.KEYCODE_DPAD_UP,
+                                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                                        if (!isAdjustingNode) return@onKeyEvent false
+                                        val dir = if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_UP) 1f else -1f
+                                        when (target) {
+                                            ParametricNodeTarget.LOW_CUT -> {
+                                                val nextQ = (eqSettings.lowCut.qFactor + dir * 0.1f).coerceIn(0.5f, 4.0f)
+                                                onUpdateLowCut(eqSettings.lowCut.copy(enabled = true, qFactor = (nextQ * 100f).roundToInt() / 100f))
+                                            }
+                                            ParametricNodeTarget.HIGH_CUT -> {
+                                                val nextQ = (eqSettings.highCut.qFactor + dir * 0.1f).coerceIn(0.5f, 4.0f)
+                                                onUpdateHighCut(eqSettings.highCut.copy(enabled = true, qFactor = (nextQ * 100f).roundToInt() / 100f))
+                                            }
+                                            else -> {
+                                                val idx = target.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                                val band = eqSettings.parametricBands[idx]
+                                                val nextGain = (((band.gainDb + dir * 0.5f) * 2f).roundToInt() / 2f).coerceIn(-12f, 12f)
+                                                onUpdateBand(band.copy(enabled = true, gainDb = nextGain))
+                                            }
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .focusable()
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = target.shortLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected || isAdjustingNode) glass.accentIce else glass.textSecondary
+                        )
+                    }
+                }
             }
         }
 
@@ -1027,6 +1236,7 @@ private fun ResetPillButton(
     Box(
         modifier = modifier
             .heightIn(min = 36.dp)
+            .tvFocusAppearance(shape = RoundedCornerShape(50), cornerRadius = 18.dp)
             .clip(RoundedCornerShape(50))
             .background(glass.glassInnerCard)
             .border(1.dp, glass.glassBorder, RoundedCornerShape(50))

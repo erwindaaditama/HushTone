@@ -44,6 +44,7 @@ import androidx.compose.ui.util.lerp
 import com.example.model.NoiseType
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LocalLiquidGlass
+import com.example.ui.theme.tvFocusAppearance
 
 @Composable
 fun NoiseTypeCard(
@@ -196,6 +197,7 @@ private fun NoiseOptionTile(
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 18.dp)
             .clip(shape)
             .background(bgColor)
             .border(width = if (isSelected) 1.5.dp else 1.dp, color = borderColor, shape = shape)

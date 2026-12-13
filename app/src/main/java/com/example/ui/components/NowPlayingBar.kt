@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -15,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -53,11 +55,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,10 +75,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.LiquidGlassBlurredSurface
 import com.example.ui.theme.LocalLiquidGlass
+import com.example.ui.theme.tvFocusAppearance
 
 /**
- * Full-width frosted Liquid Glass bottom dock with rounded top corners and flat bottom edge
- * extending through the system navigation bar inset, blurring scrolled content directly behind it.
+ * Frosted Liquid Glass bottom dock:
+ * - Phone/Tablet: Full-width rounded-top dock extending through navigation bar inset.
+ * - Android TV Landscape: Single-row floating dock inside overscan-safe margins with D-Pad support.
  */
 @Composable
 fun NowPlayingBar(
@@ -82,6 +91,8 @@ fun NowPlayingBar(
     onVolumeChange: (Float, Boolean) -> Unit,
     onTogglePlayStop: () -> Unit,
     onVolumeTouchActive: (Boolean) -> Unit = {},
+    isTvLandscape: Boolean = false,
+    playFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
@@ -100,133 +111,230 @@ fun NowPlayingBar(
         label = "playButtonColor"
     )
 
-    val dockShape = RoundedCornerShape(
-        topStart = 26.dp,
-        topEnd = 26.dp,
-        bottomStart = 0.dp,
-        bottomEnd = 0.dp
-    )
+    val toggleMute = {
+        if (isMuted) {
+            onVolumeChange(lastNonZeroVolume.coerceIn(0.15f, 1f), true)
+        } else {
+            lastNonZeroVolume = masterVolume
+            onVolumeChange(0f, true)
+        }
+    }
+
+    val dockShape = if (isTvLandscape) {
+        RoundedCornerShape(22.dp)
+    } else {
+        RoundedCornerShape(
+            topStart = 26.dp,
+            topEnd = 26.dp,
+            bottomStart = 0.dp,
+            bottomEnd = 0.dp
+        )
+    }
+
+    val outerModifier = if (isTvLandscape) {
+        modifier
+            .fillMaxWidth()
+            .padding(start = 48.dp, end = 48.dp, bottom = 20.dp)
+    } else {
+        modifier.fillMaxWidth()
+    }
 
     LiquidGlassBlurredSurface(
         backdropLayer = backdropLayer,
         rootOriginInRoot = rootOriginInRoot,
         shape = dockShape,
         isHighlighted = false,
-        modifier = modifier.fillMaxWidth()
+        modifier = outerModifier
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
+        val speakerTint by animateColorAsState(
+            targetValue = if (isMuted) glass.textMuted else glass.accentIce,
+            animationSpec = tween(durationMillis = 220),
+            label = "speakerIconTint"
+        )
+
+        if (isTvLandscape) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 600.dp)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Clean Bar-Only Master Volume Control + Tap Speaker Icon to Mute/Unmute
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val speakerTint by animateColorAsState(
-                        targetValue = if (isMuted) glass.textMuted else glass.accentIce,
-                        animationSpec = tween(durationMillis = 220),
-                        label = "speakerIconTint"
-                    )
+                MuteSpeakerButton(
+                    isMuted = isMuted,
+                    speakerTint = speakerTint,
+                    onClick = toggleMute
+                )
 
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                if (isMuted) {
-                                    onVolumeChange(lastNonZeroVolume.coerceIn(0.15f, 1f), true)
-                                } else {
-                                    lastNonZeroVolume = masterVolume
-                                    onVolumeChange(0f, true)
-                                }
+                Spacer(modifier = Modifier.width(6.dp))
+
+                MinimalVolumeBar(
+                    volume = masterVolume,
+                    onVolumeChange = onVolumeChange,
+                    onToggleMute = toggleMute,
+                    onTouchActive = onVolumeTouchActive,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 18.dp)
+                        .testTag("master_volume_slider")
+                )
+
+                PlayStopDockButton(
+                    isPlaying = isPlaying,
+                    buttonColor = buttonColor,
+                    onTogglePlayStop = onTogglePlayStop,
+                    modifier = Modifier
+                        .widthIn(min = 190.dp, max = 240.dp)
+                        .then(
+                            if (playFocusRequester != null) {
+                                Modifier.focusRequester(playFocusRequester)
+                            } else {
+                                Modifier
                             }
-                            .testTag("volume_mute_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = isMuted,
-                            contentAlignment = Alignment.Center,
-                            transitionSpec = {
-                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(200))) togetherWith
-                                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(140)))
-                            },
-                            label = "speakerMuteIconTransition"
-                        ) { muted ->
-                            Icon(
-                                imageVector = if (muted) {
-                                    Icons.AutoMirrored.Rounded.VolumeOff
-                                } else {
-                                    Icons.AutoMirrored.Rounded.VolumeUp
-                                },
-                                contentDescription = stringResource(R.string.cd_volume_icon),
-                                tint = speakerTint,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(2.dp))
-
-                    MinimalVolumeBar(
-                        volume = masterVolume,
-                        onVolumeChange = onVolumeChange,
-                        onTouchActive = onVolumeTouchActive,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                            .testTag("master_volume_slider")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Full-width Play / Stop Button
-                Box(
+                        )
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(buttonColor, glass.accentIndigo)
-                            )
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = glass.glassHighlightTop,
-                            shape = RoundedCornerShape(18.dp)
-                        )
-                        .clickable(onClick = onTogglePlayStop)
-                        .padding(vertical = 14.dp)
-                        .testTag("main_play_stop_button"),
-                    contentAlignment = Alignment.Center
+                        .widthIn(max = 600.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = glass.onAccent,
-                            modifier = Modifier.size(22.dp)
+                    // Clean Bar-Only Master Volume Control + Tap Speaker Icon to Mute/Unmute
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MuteSpeakerButton(
+                            isMuted = isMuted,
+                            speakerTint = speakerTint,
+                            onClick = toggleMute
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isPlaying) "Stop" else "Play",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = glass.onAccent
+
+                        Spacer(modifier = Modifier.width(2.dp))
+
+                        MinimalVolumeBar(
+                            volume = masterVolume,
+                            onVolumeChange = onVolumeChange,
+                            onToggleMute = toggleMute,
+                            onTouchActive = onVolumeTouchActive,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                                .testTag("master_volume_slider")
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    PlayStopDockButton(
+                        isPlaying = isPlaying,
+                        buttonColor = buttonColor,
+                        onTogglePlayStop = onTogglePlayStop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (playFocusRequester != null) {
+                                    Modifier.focusRequester(playFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MuteSpeakerButton(
+    isMuted: Boolean,
+    speakerTint: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.06f)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("volume_mute_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = isMuted,
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(200))) togetherWith
+                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(140)))
+            },
+            label = "speakerMuteIconTransition"
+        ) { muted ->
+            Icon(
+                imageVector = if (muted) {
+                    Icons.AutoMirrored.Rounded.VolumeOff
+                } else {
+                    Icons.AutoMirrored.Rounded.VolumeUp
+                },
+                contentDescription = stringResource(R.string.cd_volume_icon),
+                tint = speakerTint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayStopDockButton(
+    isPlaying: Boolean,
+    buttonColor: androidx.compose.ui.graphics.Color,
+    onTogglePlayStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlass.current
+    val shape = RoundedCornerShape(18.dp)
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 18.dp, focusedScale = 1.02f)
+            .clip(shape)
+            .background(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(buttonColor, glass.accentIndigo)
+                )
+            )
+            .border(
+                width = 1.dp,
+                color = glass.glassHighlightTop,
+                shape = shape
+            )
+            .clickable(onClick = onTogglePlayStop)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .testTag("main_play_stop_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(R.string.cd_play_pause),
+                tint = glass.onAccent,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isPlaying) "Stop" else "Play",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = glass.onAccent
+            )
         }
     }
 }
@@ -235,6 +343,7 @@ fun NowPlayingBar(
 private fun MinimalVolumeBar(
     volume: Float,
     onVolumeChange: (Float, Boolean) -> Unit,
+    onToggleMute: () -> Unit,
     onTouchActive: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -255,9 +364,40 @@ private fun MinimalVolumeBar(
         }
     }
 
+    val focusShape = RoundedCornerShape(14.dp)
+
     Box(
         modifier = modifier
             .height(48.dp)
+            .tvFocusAppearance(shape = focusShape, cornerRadius = 14.dp, focusedScale = 1.01f)
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.nativeKeyEvent.keyCode) {
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                            isDragging = false
+                            val next = (volume - 0.05f).coerceIn(0f, 1f)
+                            onVolumeChange(next, true)
+                            true
+                        }
+                        AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            isDragging = false
+                            val next = (volume + 0.05f).coerceIn(0f, 1f)
+                            onVolumeChange(next, true)
+                            true
+                        }
+                        AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                        AndroidKeyEvent.KEYCODE_ENTER,
+                        AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            onToggleMute()
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .focusable()
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -302,7 +442,11 @@ private fun MinimalVolumeBar(
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp)
+        ) {
             val barHeight = 8.dp.toPx()
             val topY = (size.height - barHeight) / 2f
             val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
@@ -315,7 +459,7 @@ private fun MinimalVolumeBar(
                 cornerRadius = corner
             )
 
-            // Active fill bar (animates smoothly on mute/unmute, snaps 1:1 while dragging)
+            // Active fill bar (animates smoothly on mute/unmute/tap/D-pad, snaps 1:1 while dragging)
             val fillWidth = (size.width * displayedVolume.coerceIn(0f, 1f)).coerceAtLeast(0f)
             if (fillWidth > 0f) {
                 drawRoundRect(

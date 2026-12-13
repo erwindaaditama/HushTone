@@ -4,11 +4,13 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -16,18 +18,51 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.ThemePreference
 import com.example.ui.LuminaNoiseScreen
 import com.example.ui.MainViewModel
 import com.example.ui.theme.LuminaNoiseTheme
+import com.example.ui.theme.isAndroidTvDevice
 
 class MainActivity : ComponentActivity() {
+    private val mainViewModel: MainViewModel by viewModels()
+
+    override fun onStop() {
+        // Android TV standby / low-power mode disables display while keeping audio enabled
+        if (isAndroidTvDevice(this) && !isChangingConfigurations) {
+            val coordinator = (application as LuminaNoiseApplication).coordinator
+            if (coordinator.isPlaying.value) {
+                coordinator.stopPlayback()
+            }
+        }
+        super.onStop()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val coordinator = (application as LuminaNoiseApplication).coordinator
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                coordinator.togglePlayback()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (!coordinator.isPlaying.value) coordinator.startPlayback()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (coordinator.isPlaying.value) coordinator.stopPlayback()
+                true
+            }
+            else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val viewModel: MainViewModel = viewModel()
+            val viewModel = mainViewModel
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             val systemDark = isSystemInDarkTheme()

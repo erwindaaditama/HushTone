@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -49,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -57,6 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,6 +80,8 @@ import com.example.R
 import com.example.model.ThemePreference
 import com.example.ui.theme.LiquidGlassBlurredSurface
 import com.example.ui.theme.LocalLiquidGlass
+import com.example.ui.theme.rememberIsTvDevice
+import com.example.ui.theme.tvFocusAppearance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -234,10 +241,13 @@ fun RightSideDrawerOverlay(
     onToggleNotifications: (Boolean) -> Unit,
     onToggleAmbient: (Boolean) -> Unit,
     onOpenUserGuide: () -> Unit,
+    onDrawerClosed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
     val density = LocalDensity.current
+    val isTvDevice = rememberIsTvDevice()
+    val drawerInitialFocusRequester = remember { FocusRequester() }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val rootWidthPx = with(density) { maxWidth.toPx() }
@@ -250,6 +260,19 @@ fun RightSideDrawerOverlay(
 
         val fraction = controller.openFraction
         val isInteractiveOpen = fraction > 0.02f
+        var wasOpen by remember { mutableStateOf(false) }
+
+        LaunchedEffect(isInteractiveOpen) {
+            if (isInteractiveOpen && !wasOpen) {
+                wasOpen = true
+                if (isTvDevice) {
+                    runCatching { drawerInitialFocusRequester.requestFocus() }
+                }
+            } else if (!isInteractiveOpen && wasOpen) {
+                wasOpen = false
+                onDrawerClosed()
+            }
+        }
 
         BackHandler(enabled = isInteractiveOpen) {
             controller.close()
@@ -266,6 +289,7 @@ fun RightSideDrawerOverlay(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { controller.close() }
+                    .focusProperties { canFocus = false }
                     .pointerInput(drawerWidthPx) {
                         detectHorizontalDragGestures(
                             onDragStart = { lastDragDelta = 0f },
@@ -338,7 +362,13 @@ fun RightSideDrawerOverlay(
                         )
                         IconButton(
                             onClick = { controller.close() },
-                            modifier = Modifier.testTag("drawer_close_button")
+                            modifier = Modifier
+                                .tvFocusAppearance(
+                                    shape = RoundedCornerShape(50),
+                                    cornerRadius = 24.dp,
+                                    focusedScale = 1.06f
+                                )
+                                .testTag("drawer_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -360,7 +390,8 @@ fun RightSideDrawerOverlay(
                         // 1. Theme options directly (no Theme header)
                         ThemeSwitcherSection(
                             themePreference = themePreference,
-                            onSelectTheme = onSelectTheme
+                            onSelectTheme = onSelectTheme,
+                            initialFocusRequester = drawerInitialFocusRequester
                         )
 
                         // 2. Notification
@@ -398,7 +429,8 @@ fun RightSideDrawerOverlay(
 @Composable
 private fun ThemeSwitcherSection(
     themePreference: ThemePreference,
-    onSelectTheme: (ThemePreference) -> Unit
+    onSelectTheme: (ThemePreference) -> Unit,
+    initialFocusRequester: FocusRequester? = null
 ) {
     val glass = LocalLiquidGlass.current
     val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
@@ -419,6 +451,13 @@ private fun ThemeSwitcherSection(
             onClick = { onSelectTheme(ThemePreference.SYSTEM) },
             modifier = Modifier
                 .weight(1f)
+                .then(
+                    if (initialFocusRequester != null) {
+                        Modifier.focusRequester(initialFocusRequester)
+                    } else {
+                        Modifier
+                    }
+                )
                 .testTag("theme_option_system")
         )
         ThemeOptionButton(
@@ -456,6 +495,7 @@ private fun ThemeOptionButton(
     Column(
         modifier = modifier
             .heightIn(min = 56.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 14.dp)
             .clip(shape)
             .background(
                 if (selected) glass.accentIce.copy(alpha = 0.2f)
@@ -503,9 +543,11 @@ private fun DrawerToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 20.dp)
             .clip(shape)
             .background(drawerCardBg)
             .border(1.dp, glass.glassBorder, shape)
+            .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -538,7 +580,9 @@ private fun DrawerToggleRow(
                 uncheckedTrackColor = glass.glassSurface,
                 uncheckedBorderColor = glass.glassBorder
             ),
-            modifier = Modifier.testTag(toggleTestTag)
+            modifier = Modifier
+                .focusProperties { canFocus = false }
+                .testTag(toggleTestTag)
         )
     }
 }
@@ -555,6 +599,7 @@ private fun UserGuideMenuButton(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 20.dp)
             .clip(shape)
             .background(drawerCardBg)
             .border(1.dp, glass.glassBorder, shape)
