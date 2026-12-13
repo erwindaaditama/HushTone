@@ -13,6 +13,7 @@ import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,9 +34,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +84,7 @@ import com.hushtone.app.model.LowCutConfig
 import com.hushtone.app.model.NoiseType
 import com.hushtone.app.model.ParametricBandConfig
 import com.hushtone.app.model.ThemePreference
+import com.hushtone.app.ui.components.AudioOnlyBlackoutOverlay
 import com.hushtone.app.ui.components.EqualizerCard
 import com.hushtone.app.ui.components.NoiseTypeCard
 import com.hushtone.app.ui.components.NowPlayingBar
@@ -92,6 +96,7 @@ import com.hushtone.app.ui.components.rightDrawerSwipeTarget
 import com.hushtone.app.ui.theme.BackdropAmbientHalo
 import com.hushtone.app.ui.theme.LiquidGlassBackdrop
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
 
@@ -149,6 +154,7 @@ fun LuminaNoiseScreen(
             val drawerController = rememberRightDrawerController()
             val backdropLayer = rememberGraphicsLayer()
             val playFocusRequester = remember { FocusRequester() }
+            val tvAudioOnlyFocusRequester = remember { FocusRequester() }
             val tvMenuFocusRequester = remember { FocusRequester() }
 
             var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -162,6 +168,8 @@ fun LuminaNoiseScreen(
             var isVolumeTouchActive by remember { mutableStateOf(false) }
             var isParametricGraphTouchActive by remember { mutableStateOf(false) }
             val isExcludedHorizontalControl = isVolumeTouchActive || isParametricGraphTouchActive
+            var isAudioOnlyActive by rememberSaveable { mutableStateOf(false) }
+            var wasAudioOnlyActive by remember { mutableStateOf(false) }
 
             LaunchedEffect(isTvDevice) {
                 if (isTvDevice) {
@@ -176,7 +184,8 @@ fun LuminaNoiseScreen(
                         rootOriginInRoot = coords.positionInRoot()
                     }
                     .onPreviewKeyEvent { keyEvent ->
-                        if (keyEvent.type == KeyEventType.KeyDown &&
+                        if (!isAudioOnlyActive &&
+                            keyEvent.type == KeyEventType.KeyDown &&
                             keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU
                         ) {
                             if (drawerController.openFraction > 0.02f) {
@@ -201,6 +210,18 @@ fun LuminaNoiseScreen(
                     )
             ) {
                 val isTvLandscape = isTvDevice && maxWidth >= 700.dp
+
+                LaunchedEffect(isAudioOnlyActive, isTvLandscape) {
+                    if (isAudioOnlyActive) {
+                        wasAudioOnlyActive = true
+                    } else if (wasAudioOnlyActive) {
+                        wasAudioOnlyActive = false
+                        if (isTvDevice) {
+                            val target = if (isTvLandscape) tvAudioOnlyFocusRequester else playFocusRequester
+                            runCatching { target.requestFocus() }
+                        }
+                    }
+                }
 
                 // Layer 1 (Recorded): Atmospheric backdrop + Scroll-locked Ambient Halo + Cards
                 Box(
@@ -268,10 +289,10 @@ fun LuminaNoiseScreen(
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(glass.glassSurfaceElevated)
-                                            .border(1.dp, glass.glassBorder, RoundedCornerShape(50))
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            .clip(CircleShape)
+                                            .background(glass.contentSurfaceElevated)
+                                            .border(1.dp, glass.contentBorder, CircleShape)
+                                            .padding(horizontal = 14.dp, vertical = 6.dp)
                                     ) {
                                         Text(
                                             text = statusLabel,
@@ -281,32 +302,73 @@ fun LuminaNoiseScreen(
                                     }
                                 }
 
-                                val menuShape = RoundedCornerShape(14.dp)
                                 Row(
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .focusRequester(tvMenuFocusRequester)
-                                        .tvFocusAppearance(shape = menuShape, cornerRadius = 14.dp)
-                                        .clip(menuShape)
-                                        .background(glass.glassSurfaceElevated)
-                                        .border(1.dp, glass.glassBorder, menuShape)
-                                        .clickable { drawerController.open() }
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                        .testTag("tv_menu_button"),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Menu,
-                                        contentDescription = stringResource(R.string.cd_open_menu),
-                                        tint = glass.accentIce,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.tv_menu_button),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = glass.textPrimary
-                                    )
+                                    val tvAudioOnlyInteraction = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .liquidGlassPressScale(interactionSource = tvAudioOnlyInteraction, pressedScale = 0.95f)
+                                            .focusRequester(tvAudioOnlyFocusRequester)
+                                            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp)
+                                            .clip(CircleShape)
+                                            .background(glass.contentSurfaceElevated)
+                                            .border(1.dp, glass.contentBorder, CircleShape)
+                                            .clickable(
+                                                interactionSource = tvAudioOnlyInteraction,
+                                                indication = androidx.compose.material3.ripple()
+                                            ) { isAudioOnlyActive = true }
+                                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                                            .testTag("tv_audio_only_button"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.VisibilityOff,
+                                            contentDescription = stringResource(R.string.cd_audio_only),
+                                            tint = glass.accentIce,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.audio_only_title),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = glass.textPrimary
+                                        )
+                                    }
+
+                                    val tvMenuInteraction = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .liquidGlassPressScale(interactionSource = tvMenuInteraction, pressedScale = 0.95f)
+                                            .focusRequester(tvMenuFocusRequester)
+                                            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp)
+                                            .clip(CircleShape)
+                                            .background(glass.contentSurfaceElevated)
+                                            .border(1.dp, glass.contentBorder, CircleShape)
+                                            .clickable(
+                                                interactionSource = tvMenuInteraction,
+                                                indication = androidx.compose.material3.ripple()
+                                            ) { drawerController.open() }
+                                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                                            .testTag("tv_menu_button"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = stringResource(R.string.cd_open_menu),
+                                            tint = glass.accentIce,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.tv_menu_button),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = glass.textPrimary
+                                        )
+                                    }
                                 }
                             }
 
@@ -382,7 +444,7 @@ fun LuminaNoiseScreen(
                                         start = 16.dp,
                                         end = 16.dp,
                                         top = 10.dp,
-                                        bottom = if (dockHeightPx > 0) dockHeightDp + 20.dp else navBottomFallback + 150.dp
+                                        bottom = if (dockHeightPx > 0) dockHeightDp + 18.dp else navBottomFallback + 160.dp
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
@@ -433,7 +495,7 @@ fun LuminaNoiseScreen(
                     }
                 }
 
-                // Layer 2: Liquid Glass bottom Now Playing dock (real-time backdrop blur)
+                // Layer 2: Floating Liquid Glass bottom Now Playing capsule dock
                 NowPlayingBar(
                     isPlaying = uiState.isPlaying,
                     masterVolume = uiState.masterVolume,
@@ -462,10 +524,17 @@ fun LuminaNoiseScreen(
                     onToggleAmbient = onToggleAmbient,
                     onOpenUserGuide = { showUserGuide = true },
                     onDrawerClosed = {
-                        if (isTvLandscape) {
+                        if (isTvLandscape && !isAudioOnlyActive) {
                             runCatching { tvMenuFocusRequester.requestFocus() }
                         }
                     }
+                )
+
+                // Layer 4: Android TV Audio Only pure #000000 blackout overlay
+                AudioOnlyBlackoutOverlay(
+                    visible = isAudioOnlyActive,
+                    isPlaying = uiState.isPlaying,
+                    onExit = { isAudioOnlyActive = false }
                 )
             }
         }

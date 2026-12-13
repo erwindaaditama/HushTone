@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -80,6 +81,7 @@ import com.hushtone.app.R
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
 import kotlinx.coroutines.CoroutineScope
@@ -307,13 +309,15 @@ fun RightSideDrawerOverlay(
 
         if (fraction > 0.001f || controller.offsetPx.isRunning) {
             val drawerShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-            val drawerFill = lerp(Color(0xE005070C), Color(0x6CE6F0FC), glass.lightProgress)
+            val drawerFill = lerp(Color(0xE008080A), Color(0x75F5F5F6), glass.lightProgress)
             val drawerHighlightTop = lerp(Color(0x0AFFFFFF), Color(0x90FFFFFF), glass.lightProgress)
             val drawerHighlightBottom = lerp(Color(0x02FFFFFF), Color(0x20FFFFFF), glass.lightProgress)
             LiquidGlassBlurredSurface(
                 backdropLayer = backdropLayer,
                 rootOriginInRoot = rootOriginInRoot,
                 shape = drawerShape,
+                cornerRadiusHint = 28.dp,
+                refractionStrength = 10.dp,
                 manualOffsetInRoot = {
                     Offset(
                         x = (rootWidthPx - drawerWidthPx) + controller.offsetPx.value,
@@ -360,14 +364,20 @@ fun RightSideDrawerOverlay(
                             style = MaterialTheme.typography.titleLarge,
                             color = glass.textPrimary
                         )
+                        val closeInteraction = remember { MutableInteractionSource() }
                         IconButton(
                             onClick = { controller.close() },
+                            interactionSource = closeInteraction,
                             modifier = Modifier
+                                .liquidGlassPressScale(interactionSource = closeInteraction, pressedScale = 0.90f)
                                 .tvFocusAppearance(
-                                    shape = RoundedCornerShape(50),
+                                    shape = CircleShape,
                                     cornerRadius = 24.dp,
                                     focusedScale = 1.06f
                                 )
+                                .clip(CircleShape)
+                                .background(glass.glassHighlightBottom)
+                                .border(1.dp, glass.glassBorder, CircleShape)
                                 .testTag("drawer_close_button")
                         ) {
                             Icon(
@@ -433,7 +443,7 @@ private fun ThemeSwitcherSection(
     initialFocusRequester: FocusRequester? = null
 ) {
     val glass = LocalLiquidGlass.current
-    val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
 
     Row(
         modifier = Modifier
@@ -491,22 +501,28 @@ private fun ThemeOptionButton(
 ) {
     val glass = LocalLiquidGlass.current
     val shape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
             .heightIn(min = 56.dp)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
             .tvFocusAppearance(shape = shape, cornerRadius = 14.dp)
             .clip(shape)
             .background(
                 if (selected) glass.accentIce.copy(alpha = 0.2f)
-                else lerp(Color(0xB30D111A), Color(0x3DFFFFFF), glass.lightProgress)
+                else lerp(Color(0xB3161618), Color(0x3DFFFFFF), glass.lightProgress)
             )
             .border(
                 width = 1.dp,
                 color = if (selected) glass.accentIce else glass.glassBorder,
                 shape = shape
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -537,17 +553,22 @@ private fun DrawerToggleRow(
 ) {
     val glass = LocalLiquidGlass.current
     val shape = RoundedCornerShape(20.dp)
-    val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val interactionSource = remember { MutableInteractionSource() }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.975f)
             .tvFocusAppearance(shape = shape, cornerRadius = 20.dp)
             .clip(shape)
             .background(drawerCardBg)
             .border(1.dp, glass.glassBorder, shape)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple()
+            ) { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -577,7 +598,7 @@ private fun DrawerToggleRow(
                 checkedThumbColor = glass.onAccent,
                 checkedTrackColor = glass.accentIce,
                 uncheckedThumbColor = glass.textSecondary,
-                uncheckedTrackColor = glass.glassSurface,
+                uncheckedTrackColor = glass.contentInnerWell,
                 uncheckedBorderColor = glass.glassBorder
             ),
             modifier = Modifier
@@ -592,19 +613,25 @@ private fun UserGuideMenuButton(
     onClick: () -> Unit
 ) {
     val glass = LocalLiquidGlass.current
-    val shape = RoundedCornerShape(20.dp)
-    val drawerCardBg = lerp(Color(0xC80A0D14), Color(0x52FFFFFF), glass.lightProgress)
+    val shape = CircleShape
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val interactionSource = remember { MutableInteractionSource() }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .tvFocusAppearance(shape = shape, cornerRadius = 20.dp)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.97f)
+            .tvFocusAppearance(shape = shape, cornerRadius = 29.dp)
             .clip(shape)
             .background(drawerCardBg)
             .border(1.dp, glass.glassBorder, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 18.dp, vertical = 14.dp)
             .testTag("drawer_user_guide_button"),
         verticalAlignment = Alignment.CenterVertically
     ) {

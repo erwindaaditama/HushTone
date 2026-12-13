@@ -8,4 +8,9 @@
     <string name="cd_play_pause">Play or stop noise</string>
     <string name="cd_volume_icon">Master volume</string>
     <string name="tv_menu_button">Menu</string>
+    <string name="audio_only_title">Audio Only</string>
+    <string name="audio_only_subtitle">Turn screen black while playing</string>
+    <string name="cd_audio_only">Turn off screen for audio only mode</string>
+    <string name="audio_only_wake_hint_playing">Audio Only • Press Back or OK to wake</string>
+    <string name="audio_only_wake_hint_paused">Audio Only (Paused) • Press Back or OK to wake</string>
 </resources>

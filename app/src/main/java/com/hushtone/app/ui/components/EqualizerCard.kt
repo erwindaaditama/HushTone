@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -91,9 +93,10 @@ import com.hushtone.app.model.formatFrequencyCompact
 import com.hushtone.app.model.formatFrequencyLabel
 import com.hushtone.app.model.hasGraphicChanges
 import com.hushtone.app.model.hasParametricChanges
-import com.hushtone.app.ui.theme.LiquidGlassCard
+import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.MonoNumericStyle
+import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
 import kotlinx.coroutines.Job
@@ -131,14 +134,15 @@ fun EqualizerCard(
 ) {
     val glass = LocalLiquidGlass.current
 
-    LiquidGlassCard(
+    ContentSurfaceCard(
         modifier = modifier.fillMaxWidth(),
+        cornerRadius = 28.dp,
         isHighlighted = false
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(18.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -158,8 +162,8 @@ fun EqualizerCard(
                         checkedThumbColor = glass.onAccent,
                         checkedTrackColor = glass.accentIce,
                         uncheckedThumbColor = glass.textSecondary,
-                        uncheckedTrackColor = glass.glassInnerCard,
-                        uncheckedBorderColor = glass.glassBorder
+                        uncheckedTrackColor = glass.contentInnerWell,
+                        uncheckedBorderColor = glass.contentBorder
                     ),
                     modifier = Modifier
                         .tvFocusAppearance(
@@ -187,24 +191,26 @@ fun EqualizerCard(
                         .fillMaxWidth()
                         .padding(top = 14.dp)
                 ) {
-                    // Mode Tabs: GEQ | PEQ
+                    // Mode Tabs: GEQ | PEQ (Full Capsule Track & Thumb)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(glass.glassInnerCard)
-                            .border(1.dp, glass.glassBorder, RoundedCornerShape(16.dp))
+                            .clip(CircleShape)
+                            .background(glass.contentInnerWell)
+                            .border(1.dp, glass.contentBorder, CircleShape)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         EqualizerMode.entries.forEach { mode ->
                             val selected = mode == eqSettings.mode
+                            val tabInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 44.dp)
-                                    .tvFocusAppearance(shape = RoundedCornerShape(12.dp), cornerRadius = 12.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .liquidGlassPressScale(interactionSource = tabInteraction, pressedScale = 0.96f)
+                                    .tvFocusAppearance(shape = CircleShape, cornerRadius = 22.dp)
+                                    .clip(CircleShape)
                                     .background(
                                         brush = if (selected) {
                                             Brush.linearGradient(listOf(glass.accentIce, glass.accentIndigo))
@@ -212,7 +218,14 @@ fun EqualizerCard(
                                             Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
                                         }
                                     )
-                                    .clickable { onSelectMode(mode) }
+                                    .then(
+                                        if (selected) Modifier.border(1.dp, glass.glassHighlightTop, CircleShape)
+                                        else Modifier
+                                    )
+                                    .clickable(
+                                        interactionSource = tabInteraction,
+                                        indication = androidx.compose.material3.ripple()
+                                    ) { onSelectMode(mode) }
                                     .padding(horizontal = 8.dp, vertical = 10.dp)
                                     .testTag(
                                         if (mode == EqualizerMode.GRAPHIC_11_BAND) "eq_tab_graphic"
@@ -223,6 +236,7 @@ fun EqualizerCard(
                                 Text(
                                     text = mode.label,
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) glass.onAccent else glass.textSecondary
                                 )
                             }
@@ -276,9 +290,9 @@ private fun Graphic11BandPanel(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(glass.glassInnerCard)
-                .border(1.dp, glass.glassBorder, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(glass.contentInnerWell)
+                .border(1.dp, glass.contentBorder, RoundedCornerShape(16.dp))
                 .padding(vertical = 12.dp, horizontal = 6.dp)
         ) {
             Row(
@@ -519,11 +533,20 @@ private fun SlimVerticalMixerBar(
 
                 val thumbW = 14.dp.toPx()
                 val thumbH = 9.dp.toPx()
+                val thumbTopLeft = Offset(centerX - thumbW / 2f, thumbY - thumbH / 2f)
+                val thumbCorner = CornerRadius(4.5.dp.toPx(), 4.5.dp.toPx())
                 drawRoundRect(
                     color = glass.textPrimary,
-                    topLeft = Offset(centerX - thumbW / 2f, thumbY - thumbH / 2f),
+                    topLeft = thumbTopLeft,
                     size = Size(thumbW, thumbH),
-                    cornerRadius = CornerRadius(4.5.dp.toPx(), 4.5.dp.toPx())
+                    cornerRadius = thumbCorner
+                )
+                drawRoundRect(
+                    color = glass.onAccent.copy(alpha = 0.72f),
+                    topLeft = thumbTopLeft,
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbCorner,
+                    style = Stroke(width = 1.2.dp.toPx())
                 )
             }
         }
@@ -653,21 +676,26 @@ private fun PureGraphParametricPanel(
                 modifier = Modifier.weight(1f)
             )
 
+            val toggleInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
+                    .liquidGlassPressScale(interactionSource = toggleInteraction, pressedScale = 0.95f)
                     .tvFocusAppearance(shape = RoundedCornerShape(50), cornerRadius = 18.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (selectedEnabled) glass.accentIce.copy(alpha = 0.2f)
-                        else glass.glassInnerCard
+                        else glass.contentInnerWell
                     )
                     .border(
                         1.dp,
-                        if (selectedEnabled) glass.accentIce else glass.glassBorder,
+                        if (selectedEnabled) glass.accentIce else glass.contentBorder,
                         RoundedCornerShape(50)
                     )
-                    .clickable {
+                    .clickable(
+                        interactionSource = toggleInteraction,
+                        indication = androidx.compose.material3.ripple()
+                    ) {
                         when (activeNode) {
                             ParametricNodeTarget.LOW_CUT ->
                                 onUpdateLowCut(eqSettings.lowCut.copy(enabled = !eqSettings.lowCut.enabled))
@@ -703,7 +731,7 @@ private fun PureGraphParametricPanel(
                 ParametricNodeTarget.entries.forEach { target ->
                     val isSelected = target == activeNode
                     var isAdjustingNode by remember(target) { mutableStateOf(false) }
-                    val pillShape = RoundedCornerShape(12.dp)
+                    val pillShape = CircleShape
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -720,7 +748,7 @@ private fun PureGraphParametricPanel(
                             }
                             .tvFocusAppearance(
                                 shape = pillShape,
-                                cornerRadius = 12.dp,
+                                cornerRadius = 20.dp,
                                 ringColorOverride = if (isAdjustingNode) glass.accentIce else null
                             )
                             .clip(pillShape)
@@ -728,12 +756,12 @@ private fun PureGraphParametricPanel(
                                 when {
                                     isAdjustingNode -> glass.accentIce.copy(alpha = 0.28f)
                                     isSelected -> glass.accentIndigo.copy(alpha = 0.22f)
-                                    else -> glass.glassInnerCard
+                                    else -> glass.contentInnerWell
                                 }
                             )
                             .border(
                                 1.dp,
-                                if (isSelected || isAdjustingNode) glass.accentIce else glass.glassBorder,
+                                if (isSelected || isAdjustingNode) glass.accentIce else glass.contentBorder,
                                 pillShape
                             )
                             .onKeyEvent { event ->
@@ -872,9 +900,9 @@ private fun PureGraphParametricPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(256.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(glass.glassInnerCard)
-                .border(1.dp, glass.glassBorder, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(glass.contentInnerWell)
+                .border(1.dp, glass.contentBorder, RoundedCornerShape(16.dp))
                 .onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
@@ -1233,14 +1261,20 @@ private fun ResetPillButton(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .heightIn(min = 36.dp)
-            .tvFocusAppearance(shape = RoundedCornerShape(50), cornerRadius = 18.dp)
-            .clip(RoundedCornerShape(50))
-            .background(glass.glassInnerCard)
-            .border(1.dp, glass.glassBorder, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
+            .tvFocusAppearance(shape = CircleShape, cornerRadius = 18.dp)
+            .clip(CircleShape)
+            .background(glass.contentInnerWell)
+            .border(1.dp, glass.contentBorder, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(horizontal = 13.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {

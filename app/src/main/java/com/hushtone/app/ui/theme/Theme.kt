@@ -27,6 +27,11 @@ data class LiquidGlassPalette(
     val orbIce: Color,
     val orbIndigo: Color,
     val orbCyan: Color,
+    val contentSurface: Color,
+    val contentSurfaceElevated: Color,
+    val contentInnerWell: Color,
+    val contentBorder: Color,
+    val contentBorderActive: Color,
     val glassSurface: Color,
     val glassSurfaceElevated: Color,
     val glassInnerCard: Color,
@@ -55,6 +60,11 @@ private val DarkLiquidGlassPalette = LiquidGlassPalette(
     orbIce = DarkOrbIce,
     orbIndigo = DarkOrbIndigo,
     orbCyan = DarkOrbCyan,
+    contentSurface = DarkContentSurface,
+    contentSurfaceElevated = DarkContentSurfaceElevated,
+    contentInnerWell = DarkContentInnerWell,
+    contentBorder = DarkContentBorder,
+    contentBorderActive = DarkContentBorderActive,
     glassSurface = DarkGlassSurface,
     glassSurfaceElevated = DarkGlassSurfaceElevated,
     glassInnerCard = DarkGlassInnerCard,
@@ -83,6 +93,11 @@ private val LightLiquidGlassPalette = LiquidGlassPalette(
     orbIce = LightOrbIce,
     orbIndigo = LightOrbIndigo,
     orbCyan = LightOrbCyan,
+    contentSurface = LightContentSurface,
+    contentSurfaceElevated = LightContentSurfaceElevated,
+    contentInnerWell = LightContentInnerWell,
+    contentBorder = LightContentBorder,
+    contentBorderActive = LightContentBorderActive,
     glassSurface = LightGlassSurface,
     glassSurfaceElevated = LightGlassSurfaceElevated,
     glassInnerCard = LightGlassInnerCard,
@@ -111,11 +126,11 @@ private val DarkColorScheme = darkColorScheme(
     onSecondary = DarkOnAccent,
     background = DarkBgTop,
     onBackground = DarkTextPrimary,
-    surface = DarkGlassSurface,
+    surface = DarkContentSurface,
     onSurface = DarkTextPrimary,
-    surfaceVariant = DarkGlassInnerCard,
+    surfaceVariant = DarkContentInnerWell,
     onSurfaceVariant = DarkTextSecondary,
-    outline = DarkGlassBorder
+    outline = DarkContentBorder
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -125,11 +140,11 @@ private val LightColorScheme = lightColorScheme(
     onSecondary = LightOnAccent,
     background = LightBgTop,
     onBackground = LightTextPrimary,
-    surface = LightGlassSurface,
+    surface = LightContentSurface,
     onSurface = LightTextPrimary,
-    surfaceVariant = LightGlassInnerCard,
+    surfaceVariant = LightContentInnerWell,
     onSurfaceVariant = LightTextSecondary,
-    outline = LightGlassBorder
+    outline = LightContentBorder
 )
 
 private fun lerpPalette(
@@ -149,6 +164,11 @@ private fun lerpPalette(
         orbIce = lerp(dark.orbIce, light.orbIce, t),
         orbIndigo = lerp(dark.orbIndigo, light.orbIndigo, t),
         orbCyan = lerp(dark.orbCyan, light.orbCyan, t),
+        contentSurface = lerp(dark.contentSurface, light.contentSurface, t),
+        contentSurfaceElevated = lerp(dark.contentSurfaceElevated, light.contentSurfaceElevated, t),
+        contentInnerWell = lerp(dark.contentInnerWell, light.contentInnerWell, t),
+        contentBorder = lerp(dark.contentBorder, light.contentBorder, t),
+        contentBorderActive = lerp(dark.contentBorderActive, light.contentBorderActive, t),
         glassSurface = lerp(dark.glassSurface, light.glassSurface, t),
         glassSurfaceElevated = lerp(dark.glassSurfaceElevated, light.glassSurfaceElevated, t),
         glassInnerCard = lerp(dark.glassInnerCard, light.glassInnerCard, t),

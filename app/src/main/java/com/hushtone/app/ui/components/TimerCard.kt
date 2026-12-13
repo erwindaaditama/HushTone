@@ -23,6 +23,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -76,9 +78,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hushtone.app.model.TimerState
-import com.hushtone.app.ui.theme.LiquidGlassCard
+import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.MonoNumericStyle
+import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.tvFocusAppearance
 
 private const val PRESET_15M_MS = 15L * 60_000L
@@ -133,14 +136,15 @@ fun TimerCard(
         }
     }
 
-    LiquidGlassCard(
+    ContentSurfaceCard(
         modifier = modifier.fillMaxWidth(),
+        cornerRadius = 28.dp,
         isHighlighted = false
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(18.dp)
         ) {
             Text(
                 text = "Sleep Timer",
@@ -197,12 +201,12 @@ fun TimerCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(glass.glassInnerCard)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(glass.contentInnerWell)
                             .border(
                                 width = if (isCustomErrorPreview) 1.4.dp else 1.dp,
                                 color = clockBorderColor,
-                                shape = RoundedCornerShape(18.dp)
+                                shape = RoundedCornerShape(16.dp)
                             )
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         contentAlignment = Alignment.Center
@@ -336,12 +340,12 @@ fun TimerCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer { translationX = shakeOffset.value }
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(glass.glassInnerCard)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(glass.contentInnerWell)
                             .border(
                                 width = 1.dp,
-                                color = glass.glassBorder,
-                                shape = RoundedCornerShape(18.dp)
+                                color = glass.contentBorder,
+                                shape = RoundedCornerShape(16.dp)
                             )
                             .padding(12.dp)
                             .testTag("timer_custom_box"),
@@ -356,7 +360,7 @@ fun TimerCard(
                             }
                         )
 
-                        // Single Numeric Input Box + Set Button
+                        // Single Numeric Input Box + Capsule Set Button
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -374,7 +378,7 @@ fun TimerCard(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = if (isOverLimit) errorColor else glass.accentIce,
-                                    unfocusedBorderColor = if (isOverLimit) errorColor else glass.glassBorder,
+                                    unfocusedBorderColor = if (isOverLimit) errorColor else glass.contentBorder,
                                     errorBorderColor = errorColor,
                                     focusedTextColor = glass.textPrimary,
                                     unfocusedTextColor = glass.textPrimary,
@@ -387,29 +391,35 @@ fun TimerCard(
                                     .testTag("timer_custom_single_input")
                             )
 
+                            val setButtonInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
-                                    .height(54.dp)
-                                    .tvFocusAppearance(shape = RoundedCornerShape(14.dp), cornerRadius = 14.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .height(52.dp)
+                                    .liquidGlassPressScale(interactionSource = setButtonInteraction, pressedScale = 0.95f)
+                                    .tvFocusAppearance(shape = CircleShape, cornerRadius = 26.dp)
+                                    .clip(CircleShape)
                                     .background(
                                         brush = if (canStartCustom) {
                                             Brush.linearGradient(listOf(glass.accentIce, glass.accentIndigo))
                                         } else {
-                                            Brush.linearGradient(listOf(glass.glassSurface, glass.glassSurface))
+                                            Brush.linearGradient(listOf(glass.contentSurfaceElevated, glass.contentSurfaceElevated))
                                         }
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (canStartCustom) glass.accentIce else glass.glassBorder,
-                                        shape = RoundedCornerShape(14.dp)
+                                        color = if (canStartCustom) glass.glassHighlightTop else glass.contentBorder,
+                                        shape = CircleShape
                                     )
-                                    .clickable(enabled = canStartCustom) {
+                                    .clickable(
+                                        interactionSource = setButtonInteraction,
+                                        indication = androidx.compose.material3.ripple(),
+                                        enabled = canStartCustom
+                                    ) {
                                         onStartCustomTimer(customDurationMs)
                                         showCustomPanel = false
                                         customValueInput = ""
                                     }
-                                    .padding(horizontal = 18.dp)
+                                    .padding(horizontal = 20.dp)
                                     .testTag("timer_custom_start_button"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -459,22 +469,21 @@ private fun SlidingUnitToggle(
     onSelectUnit: (CustomTimerUnit) -> Unit
 ) {
     val glass = LocalLiquidGlass.current
-    val shape = RoundedCornerShape(14.dp)
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp)
-            .clip(shape)
-            .background(glass.glassSurface)
-            .border(1.dp, glass.glassBorder, shape)
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(glass.contentSurface)
+            .border(1.dp, glass.contentBorder, CircleShape)
             .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / 2f
         val indicatorOffset by animateDpAsState(
             targetValue = if (selectedUnit == CustomTimerUnit.MINUTES) 0.dp else segmentWidth,
             animationSpec = spring(
-                dampingRatio = 0.85f,
+                dampingRatio = 0.78f,
                 stiffness = Spring.StiffnessMedium
             ),
             label = "unitIndicatorSlide"
@@ -485,10 +494,11 @@ private fun SlidingUnitToggle(
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(11.dp))
+                .clip(CircleShape)
                 .background(
                     Brush.linearGradient(listOf(glass.accentIce, glass.accentIndigo))
                 )
+                .border(1.dp, glass.glassHighlightTop, CircleShape)
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -498,8 +508,8 @@ private fun SlidingUnitToggle(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .tvFocusAppearance(shape = RoundedCornerShape(11.dp), cornerRadius = 11.dp, focusedScale = 1.015f)
-                        .clip(RoundedCornerShape(11.dp))
+                        .tvFocusAppearance(shape = CircleShape, cornerRadius = 20.dp, focusedScale = 1.015f)
+                        .clip(CircleShape)
                         .clickable { onSelectUnit(unit) }
                         .testTag("timer_unit_${unit.name.lowercase()}"),
                     contentAlignment = Alignment.Center
@@ -524,28 +534,42 @@ private fun TimerPill(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
-    val shape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) glass.accentIce.copy(alpha = 0.18f) else glass.contentInnerWell,
+        animationSpec = tween(durationMillis = 180),
+        label = "timerPillBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) glass.accentIce else glass.contentBorder,
+        animationSpec = tween(durationMillis = 180),
+        label = "timerPillBorder"
+    )
+
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .tvFocusAppearance(shape = shape, cornerRadius = 14.dp)
-            .clip(shape)
-            .background(
-                if (isSelected) glass.accentIce.copy(alpha = 0.22f)
-                else glass.glassInnerCard
-            )
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
+            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp)
+            .clip(CircleShape)
+            .background(bgColor)
             .border(
-                width = 1.dp,
-                color = if (isSelected) glass.accentIce else glass.glassBorder,
-                shape = shape
+                width = if (isSelected) 1.4.dp else 1.dp,
+                color = borderColor,
+                shape = CircleShape
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(horizontal = 4.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = if (isSelected) glass.accentIce else glass.textPrimary,
             maxLines = 1
         )

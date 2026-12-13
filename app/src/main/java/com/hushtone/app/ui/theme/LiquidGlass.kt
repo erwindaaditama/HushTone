@@ -1,6 +1,10 @@
 package com.hushtone.app.ui.theme
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,6 +12,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,21 +34,127 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.hushtone.app.model.NoiseType
 
+private const val LIQUID_GLASS_LENS_AGSL = """
+uniform shader content;
+uniform float2 uSize;
+uniform float uCornerRadius;
+uniform float uRefractionStrength;
+uniform float uIsDark;
+
+float sdRoundedBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+half4 main(float2 fragCoord) {
+    float2 safeSize = max(uSize, float2(2.0, 2.0));
+    float2 halfSize = safeSize * 0.5;
+    float r = clamp(uCornerRadius, 0.0, min(halfSize.x, halfSize.y));
+    float2 p = fragCoord - halfSize;
+
+    float d = sdRoundedBox(p, halfSize, r);
+    float edgeDist = max(-d, 0.0);
+    float bezelWidth = max(min(halfSize.x, halfSize.y) * 0.55, 20.0);
+    float bezelNorm = clamp(1.0 - (edgeDist / bezelWidth), 0.0, 1.0);
+    float lensWeight = bezelNorm * bezelNorm * (3.0 - 2.0 * bezelNorm);
+
+    float eps = 1.0;
+    float nx = sdRoundedBox(p + float2(eps, 0.0), halfSize, r) - sdRoundedBox(p - float2(eps, 0.0), halfSize, r);
+    float ny = sdRoundedBox(p + float2(0.0, eps), halfSize, r) - sdRoundedBox(p - float2(0.0, eps), halfSize, r);
+    float2 normal = float2(nx, ny);
+    float nLen = max(length(normal), 0.0001);
+    normal /= nLen;
+
+    float2 maxCoord = max(safeSize - float2(0.5, 0.5), float2(1.0, 1.0));
+    float2 offset = normal * (lensWeight * uRefractionStrength);
+    float2 samplePos = clamp(fragCoord - offset, float2(0.5, 0.5), maxCoord);
+
+    float2 chromaDelta = normal * (lensWeight * uRefractionStrength * 0.16);
+    float2 posR = clamp(samplePos - chromaDelta, float2(0.5, 0.5), maxCoord);
+    float2 posB = clamp(samplePos + chromaDelta, float2(0.5, 0.5), maxCoord);
+
+    half rChan = content.eval(posR).r;
+    half gChan = content.eval(samplePos).g;
+    half bChan = content.eval(posB).b;
+    half aChan = content.eval(samplePos).a;
+    half4 refracted = half4(rChan, gChan, bChan, aChan);
+
+    float rimMask = smoothstep(6.0, 0.0, edgeDist);
+    float lightDir = clamp(-normal.y * 0.72 - normal.x * 0.45 + 0.30, 0.0, 1.0);
+    float bottomBounce = clamp(normal.y * 0.45 + normal.x * 0.25, 0.0, 1.0) * 0.32;
+    float spec = rimMask * (lightDir + bottomBounce) * mix(0.28, 0.18, uIsDark);
+
+    refracted.rgb = clamp(refracted.rgb + half3(spec, spec, spec), half3(0.0, 0.0, 0.0), half3(1.0, 1.0, 1.0));
+    return refracted;
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun buildLiquidGlassRenderEffect(
+    shader: RuntimeShader,
+    size: IntSize,
+    blurPx: Float,
+    cornerRadiusPx: Float,
+    refractionPx: Float,
+    isDark: Boolean
+): AndroidRenderEffect? {
+    if (size.width <= 1 || size.height <= 1) return null
+    shader.setFloatUniform("uSize", size.width.toFloat(), size.height.toFloat())
+    shader.setFloatUniform("uCornerRadius", cornerRadiusPx.coerceAtLeast(0f))
+    shader.setFloatUniform("uRefractionStrength", refractionPx.coerceAtLeast(0f))
+    shader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+
+    val blurEffect = AndroidRenderEffect.createBlurEffect(
+        blurPx.coerceAtLeast(1f),
+        blurPx.coerceAtLeast(1f),
+        Shader.TileMode.CLAMP
+    )
+    val lensEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+    return AndroidRenderEffect.createChainEffect(lensEffect, blurEffect)
+}
+
+/**
+ * Tactile spring compression feedback for interactive Liquid Glass controls and pills.
+ */
+@Composable
+fun Modifier.liquidGlassPressScale(
+    interactionSource: InteractionSource,
+    pressedScale: Float = 0.965f
+): Modifier {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.56f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "liquidGlassPressScale"
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
 /**
  * Full-bleed atmospheric backdrop:
- * Pure #000000 black in Dark Mode, and blurred ice-blue/indigo light mist in Light Mode.
+ * Pure #000000 black in Dark Mode, and blurred neutral monochrome light mist in Light Mode.
  */
 @Composable
 fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
@@ -108,9 +220,6 @@ fun LiquidGlassBackdrop(modifier: Modifier = Modifier) {
 
 /**
  * Full-width ambient atmospheric wash rendered directly on the backdrop layer.
- * Spans edge-to-edge from the top of the screen, fades smoothly through multi-stop
- * vertical transparency right before the Timer card, and moves pixel-for-pixel
- * with vertical scroll and rubber-band overscroll.
  */
 @Composable
 fun BackdropAmbientHalo(
@@ -124,7 +233,7 @@ fun BackdropAmbientHalo(
     val glass = LocalLiquidGlass.current
 
     val targetColor = when (noiseType) {
-        NoiseType.WHITE -> lerp(Color(0xFFE6F0FF), Color(0xFF94A3B8), glass.lightProgress)
+        NoiseType.WHITE -> lerp(Color(0xFFFFFFFF), Color(0xFF71717A), glass.lightProgress)
         NoiseType.PINK -> glass.noisePink
         NoiseType.BROWN -> glass.noiseBrown
     }
@@ -174,41 +283,39 @@ fun BackdropAmbientHalo(
 }
 
 /**
- * Frosted Liquid Glass card container with translucent tinted body, vertical specular highlight sheen,
- * and thin semi-transparent border adapting automatically to Dark and Light themes.
+ * Clean tonal content card container (non-glass per Apple's Adopting Liquid Glass layering rule).
+ * Keeps scrolling content sharp and high-contrast so floating Liquid Glass controls refract cleanly over it.
  */
 @Composable
-fun LiquidGlassCard(
+fun ContentSurfaceCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = 28.dp,
     elevated: Boolean = false,
     isHighlighted: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val glass = LocalLiquidGlass.current
     val shape: Shape = RoundedCornerShape(cornerRadius)
-    val baseFill = if (elevated) glass.glassSurfaceElevated else glass.glassSurface
-    val borderColor = if (isHighlighted) glass.glassBorderActive else glass.glassBorder
+    val baseFill = if (elevated) glass.contentSurfaceElevated else glass.contentSurface
+    val borderColor = if (isHighlighted) glass.contentBorderActive else glass.contentBorder
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(color = baseFill, shape = shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(glass.glassHighlightTop, glass.glassHighlightBottom)
-                ),
-                shape = shape
-            )
             .border(width = 1.dp, color = borderColor, shape = shape),
         content = content
     )
 }
 
 /**
- * Real-time GPU-blurred Liquid Glass surface for floating panels (Now Playing dock, Right Drawer,
- * Sticky User Guide header). Records live content from [backdropLayer] behind the surface's bounds
- * and applies a 24dp RenderEffect blur on Android 12+ with frosted tinting on earlier versions.
+ * Real-time GPU-blurred & optically refracted Liquid Glass surface reserved strictly for
+ * floating navigation and control layers (floating Now Playing capsule, floating menu pill,
+ * floating User Guide header capsules, and Right Drawer).
+ *
+ * - Android 13+ (API 33+): Chains backdrop blur with an AGSL RuntimeShader lens + Fresnel rim.
+ * - Android 12 (API 31–32): Real-time RenderEffect blur with angled specular edge gradient.
+ * - Android 7–11 (API 24–30): Elevated translucent tint with angled specular edge gradient.
  */
 @Composable
 fun LiquidGlassBlurredSurface(
@@ -218,6 +325,8 @@ fun LiquidGlassBlurredSurface(
     modifier: Modifier = Modifier,
     isHighlighted: Boolean = false,
     blurRadius: Dp = 24.dp,
+    cornerRadiusHint: Dp = 28.dp,
+    refractionStrength: Dp = 9.dp,
     manualOffsetInRoot: (() -> Offset)? = null,
     surfaceFillOverride: Color? = null,
     highlightTopOverride: Color? = null,
@@ -225,39 +334,94 @@ fun LiquidGlassBlurredSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
     var measuredOffset by remember { mutableStateOf(Offset.Zero) }
-    val borderColor = if (isHighlighted) glass.glassBorderActive else glass.glassBorder
+    var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
+
     val blurBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropLayer else null
     val canRealBlur = blurBackdrop != null
+    val canAgslLens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && blurBackdrop != null
+
+    val lensShader = remember(canAgslLens) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(LIQUID_GLASS_LENS_AGSL)
+        } else {
+            null
+        }
+    }
+
+    val blurPx = with(density) { blurRadius.toPx() }
+    val cornerRadiusPx = with(density) { cornerRadiusHint.toPx() }
+    val refractionPx = with(density) { refractionStrength.toPx() }
 
     val glassFill = surfaceFillOverride ?: if (canRealBlur) {
-        lerp(Color(0x9410141E), Color(0x6EEDF4FF), glass.lightProgress)
+        lerp(Color(0x8A101012), Color(0x66FFFFFF), glass.lightProgress)
     } else {
         glass.glassSurfaceElevated
     }
     val highlightTop = highlightTopOverride ?: glass.glassHighlightTop
     val highlightBottom = highlightBottomOverride ?: glass.glassHighlightBottom
+    val specularRimBrush = Brush.linearGradient(
+        colors = listOf(
+            if (isHighlighted) glass.glassBorderActive else highlightTop,
+            glass.glassBorder,
+            highlightBottom.copy(alpha = (highlightBottom.alpha * 1.4f).coerceIn(0f, 1f))
+        )
+    )
 
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
                 measuredOffset = coords.positionInRoot() - rootOriginInRoot
             }
+            .onSizeChanged { surfaceSize = it }
             .clip(shape)
     ) {
         if (blurBackdrop != null) {
-            Box(
-                modifier = Modifier
+            val agslRenderEffect = remember(
+                lensShader,
+                surfaceSize,
+                blurPx,
+                cornerRadiusPx,
+                refractionPx,
+                glass.isDark
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lensShader != null) {
+                    buildLiquidGlassRenderEffect(
+                        shader = lensShader,
+                        size = surfaceSize,
+                        blurPx = blurPx,
+                        cornerRadiusPx = cornerRadiusPx,
+                        refractionPx = refractionPx,
+                        isDark = glass.isDark
+                    )?.asComposeRenderEffect()
+                } else {
+                    null
+                }
+            }
+
+            val backdropModifier = if (agslRenderEffect != null) {
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        clip = true
+                        renderEffect = agslRenderEffect
+                    }
+            } else {
+                Modifier
                     .matchParentSize()
                     .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                    .drawBehind {
-                        if (blurBackdrop.size.width > 0 && blurBackdrop.size.height > 0) {
-                            val offset = manualOffsetInRoot?.invoke() ?: measuredOffset
-                            translate(-offset.x, -offset.y) {
-                                drawLayer(blurBackdrop)
-                            }
+            }
+
+            Box(
+                modifier = backdropModifier.drawBehind {
+                    if (blurBackdrop.size.width > 0 && blurBackdrop.size.height > 0) {
+                        val offset = manualOffsetInRoot?.invoke() ?: measuredOffset
+                        translate(-offset.x, -offset.y) {
+                            drawLayer(blurBackdrop)
                         }
                     }
+                }
             )
         }
 
@@ -267,11 +431,11 @@ fun LiquidGlassBlurredSurface(
                 .background(glassFill, shape)
                 .background(
                     brush = Brush.verticalGradient(
-                        colors = listOf(highlightTop, highlightBottom)
+                        colors = listOf(highlightTop.copy(alpha = highlightTop.alpha * 0.45f), highlightBottom)
                     ),
                     shape = shape
                 )
-                .border(width = 1.dp, color = borderColor, shape = shape)
+                .border(width = 1.dp, brush = specularRimBrush, shape = shape)
         )
 
         Box(modifier = Modifier.fillMaxSizeIfNeeded()) {

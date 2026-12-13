@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,8 +44,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.hushtone.app.model.NoiseType
-import com.hushtone.app.ui.theme.LiquidGlassCard
+import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.tvFocusAppearance
 
 @Composable
@@ -55,14 +58,15 @@ fun NoiseTypeCard(
 ) {
     val glass = LocalLiquidGlass.current
 
-    LiquidGlassCard(
+    ContentSurfaceCard(
         modifier = modifier.fillMaxWidth(),
+        cornerRadius = 28.dp,
         isHighlighted = false
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(18.dp)
         ) {
             Text(
                 text = "Noise Type",
@@ -117,7 +121,8 @@ private fun NoiseOptionTile(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
+    val interactionSource = remember { MutableInteractionSource() }
 
     val tileAccent: Color = when (noiseType) {
         NoiseType.WHITE -> glass.noiseWhite
@@ -148,25 +153,25 @@ private fun NoiseOptionTile(
 
     val targetBorder = if (noiseType == NoiseType.WHITE) {
         lerp(
-            tileAccent.copy(alpha = if (isSelected) 0.90f else 0.34f),
-            Color.White.copy(alpha = if (isSelected) 0.96f else 0.65f),
+            tileAccent.copy(alpha = if (isSelected) 0.90f else 0.28f),
+            Color(0xFF475569).copy(alpha = if (isSelected) 0.85f else 0.25f),
             glass.lightProgress
         )
     } else {
-        tileAccent.copy(alpha = if (isSelected) 0.90f else 0.34f)
+        tileAccent.copy(alpha = if (isSelected) 0.90f else 0.30f)
     }
 
     val targetBg = if (noiseType == NoiseType.WHITE) {
         lerp(
-            tileAccent.copy(alpha = if (isSelected) 0.20f else 0.08f),
-            Color.White.copy(alpha = if (isSelected) 0.48f else 0.24f),
+            tileAccent.copy(alpha = if (isSelected) 0.18f else 0.06f),
+            Color(0xFFE2E8F0).copy(alpha = if (isSelected) 0.85f else 0.45f),
             glass.lightProgress
         )
     } else {
         val alpha = if (isSelected) {
-            lerp(0.20f, 0.18f, glass.lightProgress)
+            lerp(0.18f, 0.14f, glass.lightProgress)
         } else {
-            0.08f
+            0.06f
         }
         tileAccent.copy(alpha = alpha)
     }
@@ -197,11 +202,16 @@ private fun NoiseOptionTile(
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .tvFocusAppearance(shape = shape, cornerRadius = 18.dp)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.96f)
+            .tvFocusAppearance(shape = shape, cornerRadius = 16.dp)
             .clip(shape)
             .background(bgColor)
             .border(width = if (isSelected) 1.5.dp else 1.dp, color = borderColor, shape = shape)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(horizontal = 8.dp, vertical = 12.dp)
             .testTag("noise_option_${noiseType.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
