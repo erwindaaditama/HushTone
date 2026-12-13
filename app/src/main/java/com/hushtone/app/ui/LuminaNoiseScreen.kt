@@ -1,0 +1,473 @@
+package com.hushtone.app.ui
+
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.hushtone.app.R
+import com.hushtone.app.dsp.AudioDspEngine
+import com.hushtone.app.model.AudioUiState
+import com.hushtone.app.model.EqualizerMode
+import com.hushtone.app.model.HighCutConfig
+import com.hushtone.app.model.LowCutConfig
+import com.hushtone.app.model.NoiseType
+import com.hushtone.app.model.ParametricBandConfig
+import com.hushtone.app.model.ThemePreference
+import com.hushtone.app.ui.components.EqualizerCard
+import com.hushtone.app.ui.components.NoiseTypeCard
+import com.hushtone.app.ui.components.NowPlayingBar
+import com.hushtone.app.ui.components.RightSideDrawerOverlay
+import com.hushtone.app.ui.components.TimerCard
+import com.hushtone.app.ui.components.rememberRightDrawerController
+import com.hushtone.app.ui.components.rememberRubberBandOverscrollState
+import com.hushtone.app.ui.components.rightDrawerSwipeTarget
+import com.hushtone.app.ui.theme.BackdropAmbientHalo
+import com.hushtone.app.ui.theme.LiquidGlassBackdrop
+import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.rememberIsTvDevice
+import com.hushtone.app.ui.theme.tvFocusAppearance
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LuminaNoiseScreen(
+    uiState: AudioUiState,
+    dspEngine: AudioDspEngine,
+    onTogglePlayStop: () -> Unit,
+    onSelectNoiseType: (NoiseType) -> Unit,
+    onVolumeChange: (Float, Boolean) -> Unit,
+    onPresetTimerTap: (Long) -> Unit,
+    onStartCustomTimer: (Long) -> Unit,
+    onCancelTimer: () -> Unit,
+    onToggleEqEnabled: (Boolean) -> Unit,
+    onSelectEqMode: (EqualizerMode) -> Unit,
+    onGraphicBandChange: (Int, Float) -> Unit,
+    onResetGraphicEq: () -> Unit,
+    onUpdateLowCut: (LowCutConfig) -> Unit,
+    onUpdateHighCut: (HighCutConfig) -> Unit,
+    onSelectParametricBand: (Int) -> Unit,
+    onUpdateParametricBand: (ParametricBandConfig) -> Unit,
+    onResetParametricEq: () -> Unit,
+    onSelectTheme: (ThemePreference) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onToggleAmbient: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showUserGuide by rememberSaveable { mutableStateOf(false) }
+
+    AnimatedContent(
+        targetState = showUserGuide,
+        transitionSpec = {
+            if (targetState) {
+                (slideInHorizontally(animationSpec = tween(260)) { it / 4 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(260)) { -it / 6 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(animationSpec = tween(260)) { -it / 6 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(260)) { it / 4 } + fadeOut(tween(180)))
+            }
+        },
+        label = "screenTransition",
+        modifier = modifier.fillMaxSize()
+    ) { isGuideOpen ->
+        if (isGuideOpen) {
+            UserGuideScreen(
+                onBack = { showUserGuide = false }
+            )
+        } else {
+            val isTvDevice = rememberIsTvDevice()
+            val glass = LocalLiquidGlass.current
+            val density = LocalDensity.current
+            val scrollState = rememberScrollState()
+            val overscrollState = rememberRubberBandOverscrollState()
+            val drawerController = rememberRightDrawerController()
+            val backdropLayer = rememberGraphicsLayer()
+            val playFocusRequester = remember { FocusRequester() }
+            val tvMenuFocusRequester = remember { FocusRequester() }
+
+            var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+            var topSectionHeightPx by remember { mutableFloatStateOf(0f) }
+            // 10.dp outer Column top padding + 12.dp inside the 16.dp gap = fades cleanly just before TimerCard
+            val extraBelowCardPx = with(density) { 22.dp.toPx() }
+            var dockHeightPx by remember { mutableIntStateOf(0) }
+            val dockHeightDp = with(density) { dockHeightPx.toDp() }
+            val navBottomFallback = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+            var isVolumeTouchActive by remember { mutableStateOf(false) }
+            var isParametricGraphTouchActive by remember { mutableStateOf(false) }
+            val isExcludedHorizontalControl = isVolumeTouchActive || isParametricGraphTouchActive
+
+            LaunchedEffect(isTvDevice) {
+                if (isTvDevice) {
+                    runCatching { playFocusRequester.requestFocus() }
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        rootOriginInRoot = coords.positionInRoot()
+                    }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown &&
+                            keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU
+                        ) {
+                            if (drawerController.openFraction > 0.02f) {
+                                drawerController.close()
+                            } else {
+                                drawerController.open()
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    .then(
+                        if (!isTvDevice) {
+                            Modifier.rightDrawerSwipeTarget(
+                                controller = drawerController,
+                                isExcludedControlActive = isExcludedHorizontalControl
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                val isTvLandscape = isTvDevice && maxWidth >= 700.dp
+
+                // Layer 1 (Recorded): Atmospheric backdrop + Scroll-locked Ambient Halo + Cards
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        },
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LiquidGlassBackdrop()
+
+                    // Full-width top-to-bottom ambient wash
+                    BackdropAmbientHalo(
+                        noiseType = uiState.noiseType,
+                        isPlaying = uiState.isPlaying,
+                        ambientEnabled = uiState.ambientEnabled,
+                        ambientHeightPx = if (isTvLandscape) {
+                            0f
+                        } else if (topSectionHeightPx > 0f) {
+                            topSectionHeightPx + extraBelowCardPx
+                        } else {
+                            0f
+                        },
+                        translationYProvider = {
+                            if (isTvLandscape) 0f
+                            else -scrollState.value.toFloat() + overscrollState.offsetY.value
+                        }
+                    )
+
+                    if (isTvLandscape) {
+                        val leftScroll = rememberScrollState()
+                        val rightScroll = rememberScrollState()
+                        val bottomDockReserve = if (dockHeightPx > 0) dockHeightDp + 16.dp else 112.dp
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 48.dp, end = 48.dp, top = 27.dp, bottom = bottomDockReserve),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            // TV Top Bar: Title + Live Status + D-Pad Menu Button
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = glass.textPrimary
+                                    )
+                                    val statusLabel = if (uiState.isPlaying) {
+                                        "Playing • ${uiState.noiseType.title}"
+                                    } else {
+                                        "Ready • ${uiState.noiseType.title}"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(glass.glassSurfaceElevated)
+                                            .border(1.dp, glass.glassBorder, RoundedCornerShape(50))
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = statusLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (uiState.isPlaying) glass.accentIce else glass.textSecondary
+                                        )
+                                    }
+                                }
+
+                                val menuShape = RoundedCornerShape(14.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .focusRequester(tvMenuFocusRequester)
+                                        .tvFocusAppearance(shape = menuShape, cornerRadius = 14.dp)
+                                        .clip(menuShape)
+                                        .background(glass.glassSurfaceElevated)
+                                        .border(1.dp, glass.glassBorder, menuShape)
+                                        .clickable { drawerController.open() }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .testTag("tv_menu_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Menu,
+                                        contentDescription = stringResource(R.string.cd_open_menu),
+                                        tint = glass.accentIce,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tv_menu_button),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = glass.textPrimary
+                                    )
+                                }
+                            }
+
+                            // 2-Column Landscape TV Workspace
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                // Left Column: Noise Selector + Sleep Timer
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(leftScroll),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    NoiseTypeCard(
+                                        selectedNoise = uiState.noiseType,
+                                        isPlaying = uiState.isPlaying,
+                                        onSelectNoise = onSelectNoiseType
+                                    )
+
+                                    TimerCard(
+                                        timerState = uiState.timer,
+                                        onPresetTap = onPresetTimerTap,
+                                        onStartCustomTimer = onStartCustomTimer,
+                                        onCancelTimer = onCancelTimer
+                                    )
+                                }
+
+                                // Right Column: Sound Equalizer (GEQ / PEQ)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1.08f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rightScroll),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    EqualizerCard(
+                                        eqSettings = uiState.equalizer,
+                                        dspEngine = dspEngine,
+                                        onToggleEnabled = onToggleEqEnabled,
+                                        onSelectMode = onSelectEqMode,
+                                        onGraphicBandChange = onGraphicBandChange,
+                                        onResetGraphic = onResetGraphicEq,
+                                        onUpdateLowCut = onUpdateLowCut,
+                                        onUpdateHighCut = onUpdateHighCut,
+                                        onSelectParametricBand = onSelectParametricBand,
+                                        onUpdateParametricBand = onUpdateParametricBand,
+                                        onResetParametric = onResetParametricEq,
+                                        onParametricGraphTouchActive = { active ->
+                                            isParametricGraphTouchActive = active
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // Phone / Tablet 1-Column Scroll Layout
+                        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 620.dp)
+                                    .nestedScroll(overscrollState.connection)
+                                    .verticalScroll(scrollState)
+                                    .graphicsLayer {
+                                        translationY = overscrollState.offsetY.value
+                                    }
+                                    .padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 10.dp,
+                                        bottom = if (dockHeightPx > 0) dockHeightDp + 20.dp else navBottomFallback + 150.dp
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                // Top spacer + NoiseTypeCard measured as static vertical span for ambient halo
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { size ->
+                                            topSectionHeightPx = size.height.toFloat()
+                                        }
+                                ) {
+                                    Spacer(modifier = Modifier.statusBarsPadding())
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    NoiseTypeCard(
+                                        selectedNoise = uiState.noiseType,
+                                        isPlaying = uiState.isPlaying,
+                                        onSelectNoise = onSelectNoiseType
+                                    )
+                                }
+
+                                // Card 2: Timer
+                                TimerCard(
+                                    timerState = uiState.timer,
+                                    onPresetTap = onPresetTimerTap,
+                                    onStartCustomTimer = onStartCustomTimer,
+                                    onCancelTimer = onCancelTimer
+                                )
+
+                                // Card 3: Equalizer (Hidden by default when Off)
+                                EqualizerCard(
+                                    eqSettings = uiState.equalizer,
+                                    dspEngine = dspEngine,
+                                    onToggleEnabled = onToggleEqEnabled,
+                                    onSelectMode = onSelectEqMode,
+                                    onGraphicBandChange = onGraphicBandChange,
+                                    onResetGraphic = onResetGraphicEq,
+                                    onUpdateLowCut = onUpdateLowCut,
+                                    onUpdateHighCut = onUpdateHighCut,
+                                    onSelectParametricBand = onSelectParametricBand,
+                                    onUpdateParametricBand = onUpdateParametricBand,
+                                    onResetParametric = onResetParametricEq,
+                                    onParametricGraphTouchActive = { active ->
+                                        isParametricGraphTouchActive = active
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Layer 2: Liquid Glass bottom Now Playing dock (real-time backdrop blur)
+                NowPlayingBar(
+                    isPlaying = uiState.isPlaying,
+                    masterVolume = uiState.masterVolume,
+                    backdropLayer = backdropLayer,
+                    rootOriginInRoot = rootOriginInRoot,
+                    onVolumeChange = onVolumeChange,
+                    onTogglePlayStop = onTogglePlayStop,
+                    onVolumeTouchActive = { active -> isVolumeTouchActive = active },
+                    isTvLandscape = isTvLandscape,
+                    playFocusRequester = if (isTvDevice) playFocusRequester else null,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .onSizeChanged { dockHeightPx = it.height }
+                )
+
+                // Layer 3: Right Side Drawer (Swipe on phone, Menu button / remote Menu key on TV)
+                RightSideDrawerOverlay(
+                    controller = drawerController,
+                    backdropLayer = backdropLayer,
+                    rootOriginInRoot = rootOriginInRoot,
+                    themePreference = uiState.themePreference,
+                    notificationsEnabled = uiState.notificationsEnabled,
+                    ambientEnabled = uiState.ambientEnabled,
+                    onSelectTheme = onSelectTheme,
+                    onToggleNotifications = onToggleNotifications,
+                    onToggleAmbient = onToggleAmbient,
+                    onOpenUserGuide = { showUserGuide = true },
+                    onDrawerClosed = {
+                        if (isTvLandscape) {
+                            runCatching { tvMenuFocusRequester.requestFocus() }
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
