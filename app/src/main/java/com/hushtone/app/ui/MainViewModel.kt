@@ -1,6 +1,7 @@
 package com.hushtone.app.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hushtone.app.LuminaNoiseApplication
@@ -16,11 +17,17 @@ import com.hushtone.app.model.ParametricBandConfig
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.model.TimerState
 import com.hushtone.app.model.defaultParametricBands
+import com.hushtone.app.update.DownloadProgress
+import com.hushtone.app.update.UpdateCheckResult
+import com.hushtone.app.update.UpdateErrorType
+import com.hushtone.app.update.UpdateUiState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -31,14 +38,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as LuminaNoiseApplication
     private val repository = app.settingsRepository
     private val coordinator = app.coordinator
+    private val updateRepository = app.updateRepository
 
     val dspEngine: AudioDspEngine
         get() = coordinator.dspEngine
 
     private val _themePreference = MutableStateFlow(ThemePreference.SYSTEM)
     private val _ambientEnabled = MutableStateFlow(true)
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
     private var volumeSaveJob: Job? = null
     private var eqSaveJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var dismissedAutoPromptTag: String? = null
 
     val uiState: StateFlow<AudioUiState> = combine(
         coordinator.isPlaying,
@@ -86,6 +100,193 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 notificationsEnabled = saved.notificationsEnabled,
                 equalizer = saved.equalizer
             )
+        }
+        checkForUpdates(isManual = false)
+    }
+
+    fun checkForUpdates(isManual: Boolean) {
+        val currentState = _updateState.value
+        if (currentState is UpdateUiState.Downloading) return
+
+        if (!updateRepository.isConfigured()) {
+            _updateState.value = UpdateUiState.Unconfigured(showPrompt = isManual)
+            return
+        }
+
+        if (isManual && currentState is UpdateUiState.Available) {
+            _updateState.value = currentState.copy(showPrompt = true)
+            return
+        }
+
+        if (isManual && currentState is UpdateUiState.ReadyToInstall && currentState.apkFile.exists()) {
+            _updateState.value = currentState.copy(
+                requiresUnknownSourcesPermission = !updateRepository.canRequestPackageInstalls(),
+                showPrompt = true
+            )
+            return
+        }
+
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            if (isManual) {
+                _updateState.value = UpdateUiState.Checking
+            }
+            when (val result = updateRepository.fetchLatestUpdate()) {
+                UpdateCheckResult.Unconfigured -> {
+                    _updateState.value = UpdateUiState.Unconfigured(showPrompt = isManual)
+                }
+                UpdateCheckResult.UpToDate -> {
+                    _updateState.value = if (isManual) UpdateUiState.UpToDate else UpdateUiState.Idle
+                }
+                is UpdateCheckResult.Available -> {
+                    val shouldShowPrompt = isManual || result.release.tagName != dismissedAutoPromptTag
+                    _updateState.value = UpdateUiState.Available(
+                        release = result.release,
+                        showPrompt = shouldShowPrompt
+                    )
+                }
+                UpdateCheckResult.NetworkError -> {
+                    _updateState.value = if (isManual) {
+                        UpdateUiState.Error(errorType = UpdateErrorType.NETWORK, showPrompt = true)
+                    } else {
+                        UpdateUiState.Idle
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        when (val state = _updateState.value) {
+            is UpdateUiState.Available -> {
+                dismissedAutoPromptTag = state.release.tagName
+                _updateState.value = state.copy(showPrompt = false)
+            }
+            is UpdateUiState.Unconfigured -> {
+                _updateState.value = state.copy(showPrompt = false)
+            }
+            is UpdateUiState.ReadyToInstall -> {
+                _updateState.value = state.copy(showPrompt = false)
+            }
+            is UpdateUiState.Error -> {
+                _updateState.value = if (state.release != null) {
+                    UpdateUiState.Available(release = state.release, showPrompt = false)
+                } else {
+                    UpdateUiState.Idle
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun startUpdateDownload(
+        onOpenBrowser: (Intent) -> Unit,
+        onLaunchInstaller: (Intent) -> Unit
+    ) {
+        val release = when (val state = _updateState.value) {
+            is UpdateUiState.Available -> state.release
+            is UpdateUiState.Error -> state.release
+            else -> null
+        } ?: return
+
+        if (release.apkDownloadUrl.isNullOrBlank()) {
+            _updateState.value = UpdateUiState.Available(release = release, showPrompt = false)
+            onOpenBrowser(updateRepository.createOpenReleasePageIntent(release.htmlUrl))
+            return
+        }
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _updateState.value = UpdateUiState.Downloading(
+                release = release,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes
+            )
+            try {
+                updateRepository.downloadApk(release).collect { progress ->
+                    when (progress) {
+                        is DownloadProgress.InProgress -> {
+                            _updateState.value = UpdateUiState.Downloading(
+                                release = release,
+                                downloadedBytes = progress.downloadedBytes,
+                                totalBytes = progress.totalBytes
+                            )
+                        }
+                        is DownloadProgress.Completed -> {
+                            val needsPermission = !updateRepository.canRequestPackageInstalls()
+                            _updateState.value = UpdateUiState.ReadyToInstall(
+                                release = release,
+                                apkFile = progress.file,
+                                requiresUnknownSourcesPermission = needsPermission
+                            )
+                            if (!needsPermission) {
+                                onLaunchInstaller(updateRepository.createInstallIntent(progress.file))
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                _updateState.value = UpdateUiState.Error(
+                    errorType = UpdateErrorType.DOWNLOAD,
+                    release = release,
+                    showPrompt = true
+                )
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        val state = _updateState.value as? UpdateUiState.Downloading ?: return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _updateState.value = UpdateUiState.Available(release = state.release, showPrompt = false)
+    }
+
+    fun triggerInstallOrPermission(
+        onLaunchInstaller: (Intent) -> Unit,
+        onOpenUnknownSources: (Intent) -> Unit,
+        onOpenBrowserFallback: (Intent) -> Unit
+    ) {
+        val state = _updateState.value as? UpdateUiState.ReadyToInstall ?: return
+        if (!state.apkFile.exists()) {
+            _updateState.value = UpdateUiState.Available(release = state.release, showPrompt = true)
+            startUpdateDownload(onOpenBrowserFallback, onLaunchInstaller)
+            return
+        }
+
+        if (updateRepository.canRequestPackageInstalls()) {
+            _updateState.value = state.copy(requiresUnknownSourcesPermission = false)
+            onLaunchInstaller(updateRepository.createInstallIntent(state.apkFile))
+        } else {
+            val settingsIntent = updateRepository.createUnknownSourcesSettingsIntent()
+            if (settingsIntent != null) {
+                onOpenUnknownSources(settingsIntent)
+            } else {
+                onOpenBrowserFallback(updateRepository.createOpenReleasePageIntent(state.release.htmlUrl))
+            }
+        }
+    }
+
+    fun openReleasePage(onOpenBrowser: (Intent) -> Unit) {
+        val release = when (val state = _updateState.value) {
+            is UpdateUiState.Available -> state.release
+            is UpdateUiState.ReadyToInstall -> state.release
+            is UpdateUiState.Error -> state.release
+            else -> null
+        } ?: return
+        onOpenBrowser(updateRepository.createOpenReleasePageIntent(release.htmlUrl))
+    }
+
+    fun onResumeCheckPendingInstallPermission(onLaunchInstaller: (Intent) -> Unit) {
+        val state = _updateState.value as? UpdateUiState.ReadyToInstall ?: return
+        if (state.requiresUnknownSourcesPermission &&
+            state.apkFile.exists() &&
+            updateRepository.canRequestPackageInstalls()
+        ) {
+            _updateState.value = state.copy(requiresUnknownSourcesPermission = false)
+            onLaunchInstaller(updateRepository.createInstallIntent(state.apkFile))
         }
     }
 

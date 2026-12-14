@@ -1,6 +1,6 @@
 package com.hushtone.app.ui.components
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -38,8 +38,10 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +78,9 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hushtone.app.BuildConfig
 import com.hushtone.app.R
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
@@ -84,8 +88,10 @@ import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
+import com.hushtone.app.update.UpdateUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
 @Stable
@@ -133,6 +139,10 @@ class RightDrawerController(
                 )
             )
         }
+    }
+
+    internal suspend fun snapToOffset(targetOffsetPx: Float) {
+        offsetPx.snapTo(targetOffsetPx.coerceIn(0f, widthPx))
     }
 
     internal fun dragBy(deltaX: Float) {
@@ -239,10 +249,12 @@ fun RightSideDrawerOverlay(
     themePreference: ThemePreference,
     notificationsEnabled: Boolean,
     ambientEnabled: Boolean,
+    updateState: UpdateUiState = UpdateUiState.Idle,
     onSelectTheme: (ThemePreference) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onToggleAmbient: (Boolean) -> Unit,
     onOpenUserGuide: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
     onDrawerClosed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -276,8 +288,17 @@ fun RightSideDrawerOverlay(
             }
         }
 
-        BackHandler(enabled = isInteractiveOpen) {
-            controller.close()
+        PredictiveBackHandler(enabled = isInteractiveOpen) { progress ->
+            try {
+                progress.collect { backEvent ->
+                    val previewOffset = drawerWidthPx * backEvent.progress.coerceIn(0f, 1f) * 0.55f
+                    controller.snapToOffset(previewOffset)
+                }
+                controller.close()
+            } catch (e: CancellationException) {
+                controller.open()
+                throw e
+            }
         }
 
         var lastDragDelta by remember { mutableFloatStateOf(0f) }
@@ -428,6 +449,12 @@ fun RightSideDrawerOverlay(
                                 controller.close()
                                 onOpenUserGuide()
                             }
+                        )
+
+                        // 5. Check for Updates (GitHub Releases)
+                        CheckUpdatesMenuButton(
+                            updateState = updateState,
+                            onClick = onCheckForUpdates
                         )
                     }
                 }
@@ -654,5 +681,122 @@ private fun UserGuideMenuButton(
             tint = glass.textSecondary,
             modifier = Modifier.size(22.dp)
         )
+    }
+}
+
+@Composable
+private fun CheckUpdatesMenuButton(
+    updateState: UpdateUiState,
+    onClick: () -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val shape = RoundedCornerShape(20.dp)
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val statusBadge: String? = when (updateState) {
+        UpdateUiState.Checking -> stringResource(R.string.update_status_checking)
+        UpdateUiState.UpToDate -> stringResource(R.string.update_status_up_to_date)
+        is UpdateUiState.Available -> stringResource(R.string.update_status_available, updateState.release.versionName)
+        is UpdateUiState.Downloading -> {
+            if (updateState.totalBytes > 0L) {
+                val pct = ((updateState.downloadedBytes * 100L) / updateState.totalBytes).coerceIn(0L, 100L)
+                "$pct%"
+            } else {
+                stringResource(R.string.update_status_checking)
+            }
+        }
+        is UpdateUiState.ReadyToInstall -> stringResource(R.string.update_ready_install_now)
+        is UpdateUiState.Unconfigured -> stringResource(R.string.update_status_unconfigured)
+        is UpdateUiState.Error -> stringResource(R.string.update_status_error)
+        UpdateUiState.Idle -> null
+    }
+    val hasUpdateReady = updateState is UpdateUiState.Available ||
+        updateState is UpdateUiState.Downloading ||
+        updateState is UpdateUiState.ReadyToInstall
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.97f)
+            .tvFocusAppearance(shape = shape, cornerRadius = 20.dp)
+            .clip(shape)
+            .background(drawerCardBg)
+            .border(
+                width = 1.dp,
+                color = if (hasUpdateReady) glass.accentIce else glass.glassBorder,
+                shape = shape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("drawer_check_updates_button"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (updateState is UpdateUiState.Checking) {
+            CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = glass.accentIce,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = stringResource(R.string.update_menu_title),
+                tint = glass.accentIce,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.update_menu_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = glass.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.update_menu_version, BuildConfig.VERSION_NAME),
+                style = MaterialTheme.typography.bodySmall,
+                color = glass.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (statusBadge != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (hasUpdateReady) glass.accentIce else glass.contentInnerWell)
+                    .border(
+                        width = 1.dp,
+                        color = if (hasUpdateReady) glass.accentIce else glass.glassBorder,
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = statusBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasUpdateReady) glass.onAccent else glass.textSecondary,
+                    maxLines = 1
+                )
+            }
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.update_menu_title),
+                tint = glass.textSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }

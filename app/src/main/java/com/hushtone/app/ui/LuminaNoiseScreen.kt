@@ -84,6 +84,7 @@ import com.hushtone.app.model.LowCutConfig
 import com.hushtone.app.model.NoiseType
 import com.hushtone.app.model.ParametricBandConfig
 import com.hushtone.app.model.ThemePreference
+import com.hushtone.app.ui.components.AppUpdateDialog
 import com.hushtone.app.ui.components.AudioOnlyBlackoutOverlay
 import com.hushtone.app.ui.components.EqualizerCard
 import com.hushtone.app.ui.components.NoiseTypeCard
@@ -99,6 +100,7 @@ import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
+import com.hushtone.app.update.UpdateUiState
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -123,6 +125,13 @@ fun LuminaNoiseScreen(
     onSelectTheme: (ThemePreference) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onToggleAmbient: (Boolean) -> Unit,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onConfirmUpdate: () -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onDismissUpdatePrompt: () -> Unit = {},
+    onInstallOrPermission: () -> Unit = {},
+    onOpenReleasePage: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showUserGuide by rememberSaveable { mutableStateOf(false) }
@@ -177,6 +186,20 @@ fun LuminaNoiseScreen(
                 }
             }
 
+            val isUpdateDialogVisible = when (updateState) {
+                is UpdateUiState.Available -> updateState.showPrompt
+                is UpdateUiState.Downloading -> true
+                is UpdateUiState.ReadyToInstall -> updateState.showPrompt
+                is UpdateUiState.Unconfigured -> updateState.showPrompt
+                is UpdateUiState.Error -> updateState.showPrompt
+                else -> false
+            }
+            LaunchedEffect(isUpdateDialogVisible) {
+                if (isUpdateDialogVisible && drawerController.openFraction > 0.02f) {
+                    drawerController.close()
+                }
+            }
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -209,6 +232,7 @@ fun LuminaNoiseScreen(
                         }
                     )
             ) {
+                val isLandscape = maxWidth > maxHeight
                 val isTvLandscape = isTvDevice && maxWidth >= 700.dp
 
                 LaunchedEffect(isAudioOnlyActive, isTvLandscape) {
@@ -504,11 +528,14 @@ fun LuminaNoiseScreen(
                     onVolumeChange = onVolumeChange,
                     onTogglePlayStop = onTogglePlayStop,
                     onVolumeTouchActive = { active -> isVolumeTouchActive = active },
+                    isLandscape = isLandscape,
                     isTvLandscape = isTvLandscape,
+                    maxAvailableHeight = maxHeight,
                     playFocusRequester = if (isTvDevice) playFocusRequester else null,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .onSizeChanged { dockHeightPx = it.height }
+                    onRestingHeightChanged = { dockHeightPx = it },
+                    modifier = Modifier.align(
+                        if (isLandscape) Alignment.BottomEnd else Alignment.BottomCenter
+                    )
                 )
 
                 // Layer 3: Right Side Drawer (Swipe on phone, Menu button / remote Menu key on TV)
@@ -519,10 +546,12 @@ fun LuminaNoiseScreen(
                     themePreference = uiState.themePreference,
                     notificationsEnabled = uiState.notificationsEnabled,
                     ambientEnabled = uiState.ambientEnabled,
+                    updateState = updateState,
                     onSelectTheme = onSelectTheme,
                     onToggleNotifications = onToggleNotifications,
                     onToggleAmbient = onToggleAmbient,
                     onOpenUserGuide = { showUserGuide = true },
+                    onCheckForUpdates = onCheckForUpdates,
                     onDrawerClosed = {
                         if (isTvLandscape && !isAudioOnlyActive) {
                             runCatching { tvMenuFocusRequester.requestFocus() }
@@ -530,7 +559,18 @@ fun LuminaNoiseScreen(
                     }
                 )
 
-                // Layer 4: Android TV Audio Only pure #000000 blackout overlay
+                // Layer 4: GitHub Releases update prompt / download dialog
+                AppUpdateDialog(
+                    updateState = updateState,
+                    onConfirmUpdate = onConfirmUpdate,
+                    onCancelDownload = onCancelUpdateDownload,
+                    onDismissPrompt = onDismissUpdatePrompt,
+                    onInstallOrPermission = onInstallOrPermission,
+                    onOpenReleasePage = onOpenReleasePage,
+                    onRetryCheck = onCheckForUpdates
+                )
+
+                // Layer 5: Android TV Audio Only pure #000000 blackout overlay
                 AudioOnlyBlackoutOverlay(
                     visible = isAudioOnlyActive,
                     isPlaying = uiState.isPlaying,

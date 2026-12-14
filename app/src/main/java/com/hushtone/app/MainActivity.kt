@@ -1,6 +1,7 @@
 package com.hushtone.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -22,20 +23,17 @@ import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.ui.LuminaNoiseScreen
 import com.hushtone.app.ui.MainViewModel
 import com.hushtone.app.ui.theme.LuminaNoiseTheme
-import com.hushtone.app.ui.theme.isAndroidTvDevice
 
 class MainActivity : ComponentActivity() {
     private val mainViewModel: MainViewModel by viewModels()
 
-    override fun onStop() {
-        // Android TV standby / low-power mode disables display while keeping audio enabled
-        if (isAndroidTvDevice(this) && !isChangingConfigurations) {
-            val coordinator = (application as LuminaNoiseApplication).coordinator
-            if (coordinator.isPlaying.value) {
-                coordinator.stopPlayback()
-            }
-        }
-        super.onStop()
+    override fun onResume() {
+        super.onResume()
+        mainViewModel.onResumeCheckPendingInstallPermission(::launchIntentSafely)
+    }
+
+    private fun launchIntentSafely(intent: Intent) {
+        runCatching { startActivity(intent) }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -64,6 +62,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel = mainViewModel
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (uiState.themePreference) {
@@ -147,7 +146,27 @@ class MainActivity : ComponentActivity() {
                             viewModel.setNotificationsEnabled(enabled)
                         }
                     },
-                    onToggleAmbient = viewModel::setAmbientEnabled
+                    onToggleAmbient = viewModel::setAmbientEnabled,
+                    updateState = updateState,
+                    onCheckForUpdates = { viewModel.checkForUpdates(isManual = true) },
+                    onConfirmUpdate = {
+                        viewModel.startUpdateDownload(
+                            onOpenBrowser = ::launchIntentSafely,
+                            onLaunchInstaller = ::launchIntentSafely
+                        )
+                    },
+                    onCancelUpdateDownload = viewModel::cancelUpdateDownload,
+                    onDismissUpdatePrompt = viewModel::dismissUpdatePrompt,
+                    onInstallOrPermission = {
+                        viewModel.triggerInstallOrPermission(
+                            onLaunchInstaller = ::launchIntentSafely,
+                            onOpenUnknownSources = ::launchIntentSafely,
+                            onOpenBrowserFallback = ::launchIntentSafely
+                        )
+                    },
+                    onOpenReleasePage = {
+                        viewModel.openReleasePage(onOpenBrowser = ::launchIntentSafely)
+                    }
                 )
             }
         }
