@@ -85,8 +85,11 @@ import com.hushtone.app.R
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
+import com.hushtone.app.ui.theme.rememberSlidingSelectorController
+import com.hushtone.app.ui.theme.slidingSelectorItem
 import com.hushtone.app.ui.theme.tvFocusAppearance
 import com.hushtone.app.update.UpdateUiState
 import kotlinx.coroutines.CoroutineScope
@@ -471,50 +474,65 @@ private fun ThemeSwitcherSection(
 ) {
     val glass = LocalLiquidGlass.current
     val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val themeController = rememberSlidingSelectorController()
+    val selectedThemeIndex = ThemePreference.entries.indexOf(themePreference).coerceAtLeast(0)
 
-    Row(
+    SlidingFocusOverlayContainer(
+        controller = themeController,
+        cornerRadius = 14.dp,
+        selectedIndex = selectedThemeIndex,
+        selectedFillColor = glass.accentIce.copy(alpha = 0.2f),
+        selectedBorderColor = glass.accentIce,
+        selectedBorderWidth = 1.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(drawerCardBg)
             .border(1.dp, glass.glassBorder, RoundedCornerShape(20.dp))
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(10.dp)
     ) {
-        ThemeOptionButton(
-            label = "System",
-            icon = Icons.Rounded.BrightnessAuto,
-            selected = themePreference == ThemePreference.SYSTEM,
-            onClick = { onSelectTheme(ThemePreference.SYSTEM) },
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (initialFocusRequester != null) {
-                        Modifier.focusRequester(initialFocusRequester)
-                    } else {
-                        Modifier
-                    }
-                )
-                .testTag("theme_option_system")
-        )
-        ThemeOptionButton(
-            label = "Dark",
-            icon = Icons.Outlined.DarkMode,
-            selected = themePreference == ThemePreference.DARK,
-            onClick = { onSelectTheme(ThemePreference.DARK) },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("theme_option_dark")
-        )
-        ThemeOptionButton(
-            label = "Light",
-            icon = Icons.Outlined.LightMode,
-            selected = themePreference == ThemePreference.LIGHT,
-            onClick = { onSelectTheme(ThemePreference.LIGHT) },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("theme_option_light")
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ThemeOptionButton(
+                label = "System",
+                icon = Icons.Rounded.BrightnessAuto,
+                selected = themePreference == ThemePreference.SYSTEM,
+                onClick = { onSelectTheme(ThemePreference.SYSTEM) },
+                modifier = Modifier
+                    .weight(1f)
+                    .slidingSelectorItem(themeController, 0)
+                    .then(
+                        if (initialFocusRequester != null) {
+                            Modifier.focusRequester(initialFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .testTag("theme_option_system")
+            )
+            ThemeOptionButton(
+                label = "Dark",
+                icon = Icons.Outlined.DarkMode,
+                selected = themePreference == ThemePreference.DARK,
+                onClick = { onSelectTheme(ThemePreference.DARK) },
+                modifier = Modifier
+                    .weight(1f)
+                    .slidingSelectorItem(themeController, 1)
+                    .testTag("theme_option_dark")
+            )
+            ThemeOptionButton(
+                label = "Light",
+                icon = Icons.Outlined.LightMode,
+                selected = themePreference == ThemePreference.LIGHT,
+                onClick = { onSelectTheme(ThemePreference.LIGHT) },
+                modifier = Modifier
+                    .weight(1f)
+                    .slidingSelectorItem(themeController, 2)
+                    .testTag("theme_option_light")
+            )
+        }
     }
 }
 
@@ -534,15 +552,15 @@ private fun ThemeOptionButton(
         modifier = modifier
             .heightIn(min = 56.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
-            .tvFocusAppearance(shape = shape, cornerRadius = 14.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 14.dp, showRing = false)
             .clip(shape)
             .background(
-                if (selected) glass.accentIce.copy(alpha = 0.2f)
+                if (selected) Color.Transparent
                 else lerp(Color(0xB3161618), Color(0x3DFFFFFF), glass.lightProgress)
             )
             .border(
                 width = 1.dp,
-                color = if (selected) glass.accentIce else glass.glassBorder,
+                color = if (selected) Color.Transparent else glass.glassBorder,
                 shape = shape
             )
             .clickable(

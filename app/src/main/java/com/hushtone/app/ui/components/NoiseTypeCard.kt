@@ -46,7 +46,10 @@ import androidx.compose.ui.util.lerp
 import com.hushtone.app.model.NoiseType
 import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
+import com.hushtone.app.ui.theme.rememberSlidingSelectorController
+import com.hushtone.app.ui.theme.slidingSelectorItem
 import com.hushtone.app.ui.theme.tvFocusAppearance
 
 @Composable
@@ -76,17 +79,55 @@ fun NoiseTypeCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            val selectorController = rememberSlidingSelectorController()
+            val selectedIndex = NoiseType.entries.indexOf(selectedNoise).coerceAtLeast(0)
+            val selectedAccent = when (selectedNoise) {
+                NoiseType.WHITE -> glass.noiseWhite
+                NoiseType.PINK -> glass.noisePink
+                NoiseType.BROWN -> glass.noiseBrown
+            }
+            val selectedOverlayFill = if (selectedNoise == NoiseType.WHITE) {
+                lerp(
+                    selectedAccent.copy(alpha = 0.18f),
+                    Color(0xFFE2E8F0).copy(alpha = 0.85f),
+                    glass.lightProgress
+                )
+            } else {
+                selectedAccent.copy(alpha = lerp(0.18f, 0.14f, glass.lightProgress))
+            }
+            val selectedOverlayBorder = if (selectedNoise == NoiseType.WHITE) {
+                lerp(
+                    selectedAccent.copy(alpha = 0.90f),
+                    Color(0xFF475569).copy(alpha = 0.85f),
+                    glass.lightProgress
+                )
+            } else {
+                selectedAccent.copy(alpha = 0.90f)
+            }
+
+            SlidingFocusOverlayContainer(
+                controller = selectorController,
+                cornerRadius = 16.dp,
+                selectedIndex = selectedIndex,
+                selectedFillColor = selectedOverlayFill,
+                selectedBorderColor = selectedOverlayBorder,
+                selectedBorderWidth = 1.5.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                NoiseType.entries.forEach { type ->
-                    NoiseOptionTile(
-                        noiseType = type,
-                        isSelected = type == selectedNoise,
-                        onClick = { onSelectNoise(type) },
-                        modifier = Modifier.weight(1f)
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NoiseType.entries.forEachIndexed { index, type ->
+                        NoiseOptionTile(
+                            noiseType = type,
+                            isSelected = type == selectedNoise,
+                            onClick = { onSelectNoise(type) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .slidingSelectorItem(selectorController, index)
+                        )
+                    }
                 }
             }
 
@@ -151,29 +192,24 @@ private fun NoiseOptionTile(
         tileAccent.copy(alpha = alpha)
     }
 
-    val targetBorder = if (noiseType == NoiseType.WHITE) {
-        lerp(
-            tileAccent.copy(alpha = if (isSelected) 0.90f else 0.28f),
-            Color(0xFF475569).copy(alpha = if (isSelected) 0.85f else 0.25f),
+    val targetBorder = when {
+        isSelected -> Color.Transparent
+        noiseType == NoiseType.WHITE -> lerp(
+            tileAccent.copy(alpha = 0.28f),
+            Color(0xFF475569).copy(alpha = 0.25f),
             glass.lightProgress
         )
-    } else {
-        tileAccent.copy(alpha = if (isSelected) 0.90f else 0.30f)
+        else -> tileAccent.copy(alpha = 0.30f)
     }
 
-    val targetBg = if (noiseType == NoiseType.WHITE) {
-        lerp(
-            tileAccent.copy(alpha = if (isSelected) 0.18f else 0.06f),
-            Color(0xFFE2E8F0).copy(alpha = if (isSelected) 0.85f else 0.45f),
+    val targetBg = when {
+        isSelected -> Color.Transparent
+        noiseType == NoiseType.WHITE -> lerp(
+            tileAccent.copy(alpha = 0.06f),
+            Color(0xFFE2E8F0).copy(alpha = 0.45f),
             glass.lightProgress
         )
-    } else {
-        val alpha = if (isSelected) {
-            lerp(0.18f, 0.14f, glass.lightProgress)
-        } else {
-            0.06f
-        }
-        tileAccent.copy(alpha = alpha)
+        else -> tileAccent.copy(alpha = 0.06f)
     }
 
     val borderColor by animateColorAsState(
@@ -203,10 +239,10 @@ private fun NoiseOptionTile(
         modifier = modifier
             .heightIn(min = 48.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.96f)
-            .tvFocusAppearance(shape = shape, cornerRadius = 16.dp)
+            .tvFocusAppearance(shape = shape, cornerRadius = 16.dp, showRing = false)
             .clip(shape)
             .background(bgColor)
-            .border(width = if (isSelected) 1.5.dp else 1.dp, color = borderColor, shape = shape)
+            .border(width = 1.dp, color = borderColor, shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),

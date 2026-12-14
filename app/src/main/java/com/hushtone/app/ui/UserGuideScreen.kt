@@ -3,25 +3,32 @@ package com.hushtone.app.ui
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -52,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -62,14 +69,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hushtone.app.ui.components.rememberRubberBandOverscrollState
 import com.hushtone.app.ui.theme.ContentSurfaceCard
@@ -80,6 +92,8 @@ import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -96,11 +110,29 @@ fun UserGuideScreen(
     val coroutineScope = rememberCoroutineScope()
     val backdropLayer = rememberGraphicsLayer()
     val backFocusRequester = remember { FocusRequester() }
+    val pageFocusRequester = remember { FocusRequester() }
+    var isPageFocused by remember { mutableStateOf(false) }
+    var activeScrollJob by remember { mutableStateOf<Job?>(null) }
+    var targetScrollPx by remember { mutableIntStateOf(0) }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = with(density) { headerHeightPx.toDp() }
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    fun animatePageScrollBy(deltaPx: Int) {
+        if (scrollState.maxValue <= 0) return
+        val base = if (activeScrollJob?.isActive == true) targetScrollPx else scrollState.value
+        val next = (base + deltaPx).coerceIn(0, scrollState.maxValue)
+        targetScrollPx = next
+        activeScrollJob?.cancel()
+        activeScrollJob = coroutineScope.launch {
+            scrollState.animateScrollTo(
+                value = next,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 
     val guideSections = remember(isTvDevice) {
         listOf(
@@ -157,12 +189,6 @@ fun UserGuideScreen(
             )
         )
     }
-
-    val cardFocusRequesters = remember(guideSections.size) {
-        List(guideSections.size) { FocusRequester() }
-    }
-    val cardTopsPx = remember(guideSections.size) { FloatArray(guideSections.size) }
-    val cardHeightsPx = remember(guideSections.size) { FloatArray(guideSections.size) }
 
     LaunchedEffect(isTvDevice) {
         if (isTvDevice) {
@@ -231,6 +257,68 @@ fun UserGuideScreen(
                         .fillMaxSize()
                         .widthIn(max = if (isTvDevice) 820.dp else 620.dp)
                         .onSizeChanged { viewportHeightPx = it.height }
+                        .then(
+                            if (isTvDevice) {
+                                Modifier
+                                    .focusRequester(pageFocusRequester)
+                                    .focusProperties {
+                                        canFocus = scrollState.maxValue > 0
+                                        up = backFocusRequester
+                                    }
+                                    .onFocusChanged { isPageFocused = it.isFocused }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.type != KeyEventType.KeyDown) {
+                                            return@onPreviewKeyEvent false
+                                        }
+                                        val stepPx = (viewportHeightPx * 0.34f).toInt().coerceAtLeast(180)
+                                        val pageStepPx = (viewportHeightPx * 0.72f).toInt().coerceAtLeast(320)
+                                        when (keyEvent.key) {
+                                            Key.DirectionDown -> {
+                                                animatePageScrollBy(stepPx)
+                                                true
+                                            }
+                                            Key.PageDown -> {
+                                                animatePageScrollBy(pageStepPx)
+                                                true
+                                            }
+                                            Key.DirectionUp -> {
+                                                val currentOrTarget = if (activeScrollJob?.isActive == true) {
+                                                    targetScrollPx
+                                                } else {
+                                                    scrollState.value
+                                                }
+                                                if (scrollState.value <= 2 && currentOrTarget <= 2) {
+                                                    activeScrollJob?.cancel()
+                                                    targetScrollPx = 0
+                                                    runCatching { backFocusRequester.requestFocus() }
+                                                } else {
+                                                    animatePageScrollBy(-stepPx)
+                                                }
+                                                true
+                                            }
+                                            Key.PageUp -> {
+                                                val currentOrTarget = if (activeScrollJob?.isActive == true) {
+                                                    targetScrollPx
+                                                } else {
+                                                    scrollState.value
+                                                }
+                                                if (scrollState.value <= 2 && currentOrTarget <= 2) {
+                                                    activeScrollJob?.cancel()
+                                                    targetScrollPx = 0
+                                                    runCatching { backFocusRequester.requestFocus() }
+                                                } else {
+                                                    animatePageScrollBy(-pageStepPx)
+                                                }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    }
+                                    .focusable()
+                            } else {
+                                Modifier
+                            }
+                        )
                         .nestedScroll(overscrollState.connection)
                         .verticalScroll(scrollState)
                         .graphicsLayer {
@@ -244,64 +332,11 @@ fun UserGuideScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    guideSections.forEachIndexed { index, section ->
+                    guideSections.forEach { section ->
                         GuideSectionCard(
                             icon = section.icon,
                             title = section.title,
-                            bullets = section.bullets,
-                            modifier = Modifier
-                                .onGloballyPositioned { coords ->
-                                    cardTopsPx[index] = coords.positionInParent().y
-                                    cardHeightsPx[index] = coords.size.height.toFloat()
-                                }
-                                .focusRequester(cardFocusRequesters[index])
-                                .focusProperties {
-                                    up = if (index == 0) backFocusRequester else cardFocusRequesters[index - 1]
-                                    if (index < guideSections.lastIndex) {
-                                        down = cardFocusRequesters[index + 1]
-                                    }
-                                }
-                                .onFocusChanged { focusState ->
-                                    if (isTvDevice && focusState.isFocused) {
-                                        coroutineScope.launch {
-                                            val extraMarginPx = with(density) { 14.dp.toPx() }
-                                            val fallbackHeaderPx = with(density) { 86.dp.toPx() }
-                                            val topClearancePx =
-                                                (if (headerHeightPx > 0) headerHeightPx.toFloat() else fallbackHeaderPx) +
-                                                    extraMarginPx
-                                            val bottomMarginPx = with(density) { 28.dp.toPx() }
-                                            val bottomClearancePx = viewportHeightPx.toFloat() - bottomMarginPx
-
-                                            val targetScroll = when {
-                                                index == 0 -> 0
-                                                index == guideSections.lastIndex -> scrollState.maxValue
-                                                else -> {
-                                                    val cardTop = cardTopsPx[index]
-                                                    val cardBottom = cardTop + cardHeightsPx[index]
-                                                    val currentScroll = scrollState.value.toFloat()
-                                                    when {
-                                                        cardTop - currentScroll < topClearancePx ->
-                                                            (cardTop - topClearancePx).toInt()
-                                                                .coerceIn(0, scrollState.maxValue)
-                                                        bottomClearancePx > topClearancePx &&
-                                                            cardBottom - currentScroll > bottomClearancePx ->
-                                                            minOf(
-                                                                (cardBottom - bottomClearancePx).toInt(),
-                                                                (cardTop - topClearancePx).toInt()
-                                                            ).coerceIn(0, scrollState.maxValue)
-                                                        else -> scrollState.value
-                                                    }
-                                                }
-                                            }
-                                            if (targetScroll != scrollState.value) {
-                                                scrollState.animateScrollTo(
-                                                    value = targetScroll,
-                                                    animationSpec = tween(durationMillis = 260)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            bullets = section.bullets
                         )
                     }
                 }
@@ -340,14 +375,38 @@ fun UserGuideScreen(
                         .liquidGlassPressScale(interactionSource = backInteraction, pressedScale = 0.90f)
                         .focusRequester(backFocusRequester)
                         .focusProperties {
-                            down = cardFocusRequesters.first()
+                            if (isTvDevice && scrollState.maxValue > 0) {
+                                down = pageFocusRequester
+                            }
+                        }
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (!isTvDevice || keyEvent.type != KeyEventType.KeyDown || scrollState.maxValue <= 0) {
+                                return@onPreviewKeyEvent false
+                            }
+                            when (keyEvent.key) {
+                                Key.DirectionDown -> {
+                                    val stepPx = (viewportHeightPx * 0.34f).toInt().coerceAtLeast(180)
+                                    runCatching { pageFocusRequester.requestFocus() }
+                                    animatePageScrollBy(stepPx)
+                                    true
+                                }
+                                Key.PageDown -> {
+                                    val pageStepPx = (viewportHeightPx * 0.72f).toInt().coerceAtLeast(320)
+                                    runCatching { pageFocusRequester.requestFocus() }
+                                    animatePageScrollBy(pageStepPx)
+                                    true
+                                }
+                                else -> false
+                            }
                         }
                         .onFocusChanged { focusState ->
                             if (isTvDevice && focusState.isFocused && scrollState.value > 0) {
-                                coroutineScope.launch {
+                                targetScrollPx = 0
+                                activeScrollJob?.cancel()
+                                activeScrollJob = coroutineScope.launch {
                                     scrollState.animateScrollTo(
                                         value = 0,
-                                        animationSpec = tween(durationMillis = 260)
+                                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
                                     )
                                 }
                             }
@@ -397,6 +456,47 @@ fun UserGuideScreen(
                 }
             }
         }
+
+        if (isTvDevice && scrollState.maxValue > 0 && viewportHeightPx > 0) {
+            val topClearance = if (headerHeightPx > 0) headerHeightDp + 10.dp else 96.dp
+            val bottomClearance = navBottomPadding + 32.dp
+            val thumbAlpha by animateFloatAsState(
+                targetValue = if (isPageFocused || scrollState.isScrollInProgress) 0.78f else 0.42f,
+                animationSpec = tween(durationMillis = 220),
+                label = "tv_guide_scroll_thumb_alpha"
+            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .fillMaxHeight()
+                    .padding(
+                        top = topClearance,
+                        bottom = bottomClearance,
+                        end = 18.dp
+                    )
+                    .width(4.dp)
+                    .clip(CircleShape)
+                    .background(glass.contentBorder.copy(alpha = 0.35f))
+            ) {
+                val trackHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                val totalContentPx = (viewportHeightPx + scrollState.maxValue).toFloat().coerceAtLeast(1f)
+                val minThumbPx = with(density) { 36.dp.toPx() }.coerceAtMost(trackHeightPx)
+                val thumbHeightPx = (trackHeightPx * (viewportHeightPx / totalContentPx))
+                    .coerceIn(minThumbPx, trackHeightPx)
+                val maxOffsetPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
+                val scrollFraction = (scrollState.value.toFloat() / scrollState.maxValue.toFloat())
+                    .coerceIn(0f, 1f)
+                val thumbHeightDp = with(density) { thumbHeightPx.toDp() }
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(x = 0, y = (maxOffsetPx * scrollFraction).roundToInt()) }
+                        .fillMaxWidth()
+                        .height(thumbHeightDp)
+                        .clip(CircleShape)
+                        .background(glass.accentIce.copy(alpha = thumbAlpha))
+                )
+            }
+        }
     }
 }
 
@@ -419,8 +519,6 @@ private fun GuideSectionCard(
         cornerRadius = 28.dp,
         modifier = modifier
             .fillMaxWidth()
-            .tvFocusAppearance(shape = RoundedCornerShape(28.dp), cornerRadius = 28.dp, focusedScale = 1.01f)
-            .focusable()
     ) {
         Column(
             modifier = Modifier

@@ -81,7 +81,10 @@ import com.hushtone.app.model.TimerState
 import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.MonoNumericStyle
+import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
+import com.hushtone.app.ui.theme.rememberSlidingSelectorController
+import com.hushtone.app.ui.theme.slidingSelectorItem
 import com.hushtone.app.ui.theme.tvFocusAppearance
 
 private const val PRESET_15M_MS = 15L * 60_000L
@@ -263,66 +266,91 @@ fun TimerCard(
             }
 
             // Single Row: Off | 15m | 30m | 1h | Custom
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            val timerSelectorController = rememberSlidingSelectorController()
+            val selectedTimerIndex = when {
+                showCustomPanel || (timerState.isConfigured && timerState.activePresetMs == null) -> 4
+                !timerState.isConfigured -> 0
+                timerState.activePresetMs == PRESET_15M_MS -> 1
+                timerState.activePresetMs == PRESET_30M_MS -> 2
+                timerState.activePresetMs == PRESET_1H_MS -> 3
+                else -> 0
+            }
+
+            SlidingFocusOverlayContainer(
+                controller = timerSelectorController,
+                cornerRadius = 24.dp,
+                selectedIndex = selectedTimerIndex,
+                selectedFillColor = glass.accentIce.copy(alpha = 0.18f),
+                selectedBorderColor = glass.accentIce,
+                selectedBorderWidth = 1.4.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                TimerPill(
-                    label = "Off",
-                    isSelected = !timerState.isConfigured && !showCustomPanel,
-                    onClick = {
-                        showCustomPanel = false
-                        customValueInput = ""
-                        onCancelTimer()
-                    },
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .testTag("timer_off_button")
-                )
-                TimerPill(
-                    label = "15m",
-                    isSelected = !showCustomPanel && timerState.isConfigured && timerState.activePresetMs == PRESET_15M_MS,
-                    onClick = {
-                        showCustomPanel = false
-                        customValueInput = ""
-                        onPresetTap(PRESET_15M_MS)
-                    },
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .testTag("timer_preset_15m")
-                )
-                TimerPill(
-                    label = "30m",
-                    isSelected = !showCustomPanel && timerState.isConfigured && timerState.activePresetMs == PRESET_30M_MS,
-                    onClick = {
-                        showCustomPanel = false
-                        customValueInput = ""
-                        onPresetTap(PRESET_30M_MS)
-                    },
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .testTag("timer_preset_30m")
-                )
-                TimerPill(
-                    label = "1h",
-                    isSelected = !showCustomPanel && timerState.isConfigured && timerState.activePresetMs == PRESET_1H_MS,
-                    onClick = {
-                        showCustomPanel = false
-                        customValueInput = ""
-                        onPresetTap(PRESET_1H_MS)
-                    },
-                    modifier = Modifier
-                        .weight(0.85f)
-                        .testTag("timer_preset_1h")
-                )
-                TimerPill(
-                    label = "Custom",
-                    isSelected = showCustomPanel || (timerState.isConfigured && timerState.activePresetMs == null),
-                    onClick = { showCustomPanel = !showCustomPanel },
-                    modifier = Modifier
-                        .weight(1.25f)
-                        .testTag("timer_custom_toggle")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TimerPill(
+                        label = "Off",
+                        isSelected = selectedTimerIndex == 0,
+                        onClick = {
+                            showCustomPanel = false
+                            customValueInput = ""
+                            onCancelTimer()
+                        },
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .slidingSelectorItem(timerSelectorController, 0)
+                            .testTag("timer_off_button")
+                    )
+                    TimerPill(
+                        label = "15m",
+                        isSelected = selectedTimerIndex == 1,
+                        onClick = {
+                            showCustomPanel = false
+                            customValueInput = ""
+                            onPresetTap(PRESET_15M_MS)
+                        },
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .slidingSelectorItem(timerSelectorController, 1)
+                            .testTag("timer_preset_15m")
+                    )
+                    TimerPill(
+                        label = "30m",
+                        isSelected = selectedTimerIndex == 2,
+                        onClick = {
+                            showCustomPanel = false
+                            customValueInput = ""
+                            onPresetTap(PRESET_30M_MS)
+                        },
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .slidingSelectorItem(timerSelectorController, 2)
+                            .testTag("timer_preset_30m")
+                    )
+                    TimerPill(
+                        label = "1h",
+                        isSelected = selectedTimerIndex == 3,
+                        onClick = {
+                            showCustomPanel = false
+                            customValueInput = ""
+                            onPresetTap(PRESET_1H_MS)
+                        },
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .slidingSelectorItem(timerSelectorController, 3)
+                            .testTag("timer_preset_1h")
+                    )
+                    TimerPill(
+                        label = "Custom",
+                        isSelected = selectedTimerIndex == 4,
+                        onClick = { showCustomPanel = !showCustomPanel },
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .slidingSelectorItem(timerSelectorController, 4)
+                            .testTag("timer_custom_toggle")
+                    )
+                }
             }
 
             // Separate Inner Glass Box for Custom Timer (Single Box + Sliding Unit Toggle, zero "e.g." text)
@@ -536,12 +564,12 @@ private fun TimerPill(
     val glass = LocalLiquidGlass.current
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor by animateColorAsState(
-        targetValue = if (isSelected) glass.accentIce.copy(alpha = 0.18f) else glass.contentInnerWell,
+        targetValue = if (isSelected) Color.Transparent else glass.contentInnerWell,
         animationSpec = tween(durationMillis = 180),
         label = "timerPillBg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) glass.accentIce else glass.contentBorder,
+        targetValue = if (isSelected) Color.Transparent else glass.contentBorder,
         animationSpec = tween(durationMillis = 180),
         label = "timerPillBorder"
     )
@@ -550,11 +578,11 @@ private fun TimerPill(
         modifier = modifier
             .heightIn(min = 48.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
-            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp)
+            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, showRing = false)
             .clip(CircleShape)
             .background(bgColor)
             .border(
-                width = if (isSelected) 1.4.dp else 1.dp,
+                width = 1.dp,
                 color = borderColor,
                 shape = CircleShape
             )

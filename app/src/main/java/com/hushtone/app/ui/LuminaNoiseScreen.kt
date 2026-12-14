@@ -282,12 +282,16 @@ fun LuminaNoiseScreen(
                     if (isTvLandscape) {
                         val leftScroll = rememberScrollState()
                         val rightScroll = rememberScrollState()
-                        val bottomDockReserve = if (dockHeightPx > 0) dockHeightDp + 16.dp else 112.dp
+                        val rightScrollBottomClearance = if (dockHeightPx > 0) {
+                            (dockHeightDp - 16.dp).coerceAtLeast(88.dp)
+                        } else {
+                            108.dp
+                        }
 
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 48.dp, end = 48.dp, top = 27.dp, bottom = bottomDockReserve),
+                                .padding(start = 48.dp, end = 48.dp, top = 27.dp, bottom = 27.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             // TV Top Bar: Title + Live Status + D-Pad Menu Button
@@ -448,6 +452,12 @@ fun LuminaNoiseScreen(
                                         onParametricGraphTouchActive = { active ->
                                             isParametricGraphTouchActive = active
                                         }
+                                    )
+
+                                    Spacer(
+                                        modifier = Modifier.height(
+                                            (rightScrollBottomClearance - 16.dp).coerceAtLeast(72.dp)
+                                        )
                                     )
                                 }
                             }
