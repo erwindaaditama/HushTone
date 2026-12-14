@@ -7,8 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.hushtone.app.BuildConfig
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +19,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import retrofit2.HttpException
 import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -40,14 +38,9 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
         .followSslRedirects(true)
         .build()
 
-    private val moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-
     private val releaseApi: GitHubReleaseApi = Retrofit.Builder()
         .baseUrl("https://api.github.com/")
         .client(apiClient)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
         .build()
         .create(GitHubReleaseApi::class.java)
 
@@ -62,50 +55,45 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
         runCatching {
             val dto = fetchBestReleaseDto(owner = owner, repo = repo)
                 ?: return@withContext UpdateCheckResult.UpToDate(latestVersion = null)
-
-            val normalizedVersion = ReleaseVersionComparator.normalizeTag(dto.tagName)
-            if (!ReleaseVersionComparator.isNewerVersion(dto.tagName, currentVersion)) {
-                return@withContext UpdateCheckResult.UpToDate(latestVersion = normalizedVersion)
-            }
-
-            val apkAsset = selectBestApkAsset(dto.assets)
-            val cleanTitle = dto.name?.trim()?.takeIf { it.isNotEmpty() } ?: "HushTone v$normalizedVersion"
-            val cleanNotes = formatReleaseNotes(dto.body.orEmpty())
-
-            UpdateCheckResult.Available(
-                ReleaseInfo(
-                    versionName = normalizedVersion,
-                    tagName = dto.tagName.trim(),
-                    title = cleanTitle,
-                    releaseNotes = cleanNotes,
-                    htmlUrl = dto.htmlUrl.trim().ifEmpty { "https://github.com/$owner/$repo/releases/latest" },
-                    apkDownloadUrl = apkAsset?.browserDownloadUrl?.trim()?.takeIf { it.isNotEmpty() },
-                    apkFileName = apkAsset?.name?.trim()?.takeIf { it.isNotEmpty() },
-                    apkSizeBytes = apkAsset?.size ?: 0L
-                )
+            evaluateReleaseDto(
+                dto = dto,
+                owner = owner,
+                repo = repo,
+                currentVersion = currentVersion
             )
-        }.getOrElse {
+        }.getOrElse { throwable ->
+            if (throwable is CancellationException) throw throwable
             UpdateCheckResult.NetworkError
         }
     }
 
     private suspend fun fetchBestReleaseDto(owner: String, repo: String): GitHubReleaseDto? {
         return try {
-            val latest = releaseApi.getLatestRelease(owner = owner, repo = repo)
-            if (!latest.draft && !latest.prerelease && latest.tagName.isNotBlank()) {
+            val latest = releaseApi.getLatestRelease(owner = owner, repo = repo).use { body ->
+                GitHubReleaseJsonParser.parseRelease(body.source())
+            }
+            if (!latest.draft && !latest.prerelease) {
+                if (latest.tagName.isBlank()) {
+                    throw IOException("GitHub release missing tag_name")
+                }
                 latest
             } else {
-                releaseApi.getRecentReleases(owner = owner, repo = repo)
-                    .firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
+                findFirstPublishedRelease(owner, repo)
             }
         } catch (http: HttpException) {
             if (http.code() == 404) {
-                releaseApi.getRecentReleases(owner = owner, repo = repo)
-                    .firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
+                findFirstPublishedRelease(owner, repo)
             } else {
                 throw http
             }
         }
+    }
+
+    private suspend fun findFirstPublishedRelease(owner: String, repo: String): GitHubReleaseDto? {
+        val recent = releaseApi.getRecentReleases(owner = owner, repo = repo).use { body ->
+            GitHubReleaseJsonParser.parseReleaseList(body.source())
+        }
+        return recent.firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
     }
 
     fun downloadApk(release: ReleaseInfo): Flow<DownloadProgress> = flow {
@@ -226,45 +214,79 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
         return Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    private fun selectBestApkAsset(assets: List<GitHubAssetDto>): GitHubAssetDto? {
-        val apkAssets = assets.filter {
-            it.name.endsWith(".apk", ignoreCase = true) ||
-                it.contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
-        }
-        if (apkAssets.isEmpty()) return null
-        if (apkAssets.size == 1) return apkAssets.first()
-
-        for (abi in Build.SUPPORTED_ABIS) {
-            apkAssets.firstOrNull { it.name.contains(abi, ignoreCase = true) }?.let { return it }
-        }
-        apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }?.let { return it }
-        apkAssets.firstOrNull { it.name.contains("release", ignoreCase = true) }?.let { return it }
-        return apkAssets.first()
-    }
-
-    private fun parseOwnerRepo(raw: String): Pair<String, String>? {
-        val trimmed = raw.trim()
-            .removePrefix("https://github.com/")
-            .removePrefix("http://github.com/")
-            .trim('/')
-        if (trimmed.isEmpty()) return null
-        val parts = trimmed.split('/').filter { it.isNotBlank() }
-        if (parts.size < 2) return null
-        return parts[0] to parts[1].removeSuffix(".git")
-    }
-
-    private fun formatReleaseNotes(rawBody: String): String {
-        if (rawBody.isBlank()) return ""
-        return rawBody.lineSequence()
-            .map { line ->
-                line.trimEnd()
-                    .replace(Regex("^#{1,6}\\s+"), "")
-                    .replace("**", "")
-                    .replace("__", "")
-                    .replace(Regex("^-\\s+"), "• ")
-                    .replace(Regex("^\\*\\s+"), "• ")
+    internal companion object {
+        fun evaluateReleaseDto(
+            dto: GitHubReleaseDto,
+            owner: String,
+            repo: String,
+            currentVersion: String
+        ): UpdateCheckResult {
+            if (dto.tagName.isBlank()) {
+                return UpdateCheckResult.NetworkError
             }
-            .joinToString("\n")
-            .trim()
+            val normalizedVersion = ReleaseVersionComparator.normalizeTag(dto.tagName)
+            if (!ReleaseVersionComparator.isNewerVersion(dto.tagName, currentVersion)) {
+                return UpdateCheckResult.UpToDate(latestVersion = normalizedVersion)
+            }
+
+            val apkAsset = selectBestApkAsset(dto.assets)
+            val cleanTitle = dto.name?.trim()?.takeIf { it.isNotEmpty() } ?: "HushTone v$normalizedVersion"
+            val cleanNotes = formatReleaseNotes(dto.body.orEmpty())
+
+            return UpdateCheckResult.Available(
+                ReleaseInfo(
+                    versionName = normalizedVersion,
+                    tagName = dto.tagName.trim(),
+                    title = cleanTitle,
+                    releaseNotes = cleanNotes,
+                    htmlUrl = dto.htmlUrl.trim().ifEmpty { "https://github.com/$owner/$repo/releases/latest" },
+                    apkDownloadUrl = apkAsset?.browserDownloadUrl?.trim()?.takeIf { it.isNotEmpty() },
+                    apkFileName = apkAsset?.name?.trim()?.takeIf { it.isNotEmpty() },
+                    apkSizeBytes = apkAsset?.size ?: 0L
+                )
+            )
+        }
+
+        fun selectBestApkAsset(assets: List<GitHubAssetDto>): GitHubAssetDto? {
+            val apkAssets = assets.filter {
+                it.name.endsWith(".apk", ignoreCase = true) ||
+                    it.contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
+            }
+            if (apkAssets.isEmpty()) return null
+            if (apkAssets.size == 1) return apkAssets.first()
+
+            for (abi in Build.SUPPORTED_ABIS ?: emptyArray()) {
+                apkAssets.firstOrNull { it.name.contains(abi, ignoreCase = true) }?.let { return it }
+            }
+            apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }?.let { return it }
+            apkAssets.firstOrNull { it.name.contains("release", ignoreCase = true) }?.let { return it }
+            return apkAssets.first()
+        }
+
+        private fun parseOwnerRepo(raw: String): Pair<String, String>? {
+            val trimmed = raw.trim()
+                .removePrefix("https://github.com/")
+                .removePrefix("http://github.com/")
+                .trim('/')
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split('/').filter { it.isNotBlank() }
+            if (parts.size < 2) return null
+            return parts[0] to parts[1].removeSuffix(".git")
+        }
+
+        private fun formatReleaseNotes(rawBody: String): String {
+            if (rawBody.isBlank()) return ""
+            return rawBody.lineSequence()
+                .map { line ->
+                    line.trimEnd()
+                        .replace(Regex("^#{1,6}\\s+"), "")
+                        .replace("**", "")
+                        .replace("__", "")
+                        .replace(Regex("^-\\s+"), "• ")
+                        .replace(Regex("^\\*\\s+"), "• ")
+                }
+                .joinToString("\n")
+                .trim()
+        }
     }
 }
