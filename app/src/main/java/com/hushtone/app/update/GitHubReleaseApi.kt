@@ -1,12 +1,8 @@
 package com.hushtone.app.update
 
 import com.squareup.moshi.JsonReader
-import okhttp3.ResponseBody
 import okio.BufferedSource
-import retrofit2.http.GET
-import retrofit2.http.Headers
-import retrofit2.http.Path
-import retrofit2.http.Query
+import java.net.URLDecoder
 
 internal data class GitHubReleaseDto(
     val tagName: String = "",
@@ -24,33 +20,6 @@ internal data class GitHubAssetDto(
     val size: Long = 0L,
     val browserDownloadUrl: String = ""
 )
-
-internal interface GitHubReleaseApi {
-    @Headers(
-        "Accept: application/vnd.github+json",
-        "X-GitHub-Api-Version: 2022-11-28",
-        "User-Agent: HushTone-Android-Updater",
-        "Cache-Control: no-cache"
-    )
-    @GET("repos/{owner}/{repo}/releases/latest")
-    suspend fun getLatestRelease(
-        @Path("owner") owner: String,
-        @Path("repo") repo: String
-    ): ResponseBody
-
-    @Headers(
-        "Accept: application/vnd.github+json",
-        "X-GitHub-Api-Version: 2022-11-28",
-        "User-Agent: HushTone-Android-Updater",
-        "Cache-Control: no-cache"
-    )
-    @GET("repos/{owner}/{repo}/releases")
-    suspend fun getRecentReleases(
-        @Path("owner") owner: String,
-        @Path("repo") repo: String,
-        @Query("per_page") perPage: Int = 5
-    ): ResponseBody
-}
 
 internal object GitHubReleaseJsonParser {
 
@@ -178,5 +147,56 @@ internal object GitHubReleaseJsonParser {
         } else {
             reader.nextLong()
         }
+    }
+}
+
+internal object GitHubWebFallbackParser {
+    private val RELEASE_TAG_REGEX = Regex("/releases/tag/([^/?#]+)")
+    private val HREF_REGEX = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
+    fun extractTagFromReleaseUrl(url: String): String? {
+        val match = RELEASE_TAG_REGEX.find(url) ?: return null
+        val encoded = match.groupValues.getOrNull(1)?.trim().orEmpty()
+        if (encoded.isEmpty()) return null
+        return runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+    }
+
+    fun extractApkAssetsFromExpandedAssetsHtml(
+        html: String,
+        owner: String,
+        repo: String
+    ): List<GitHubAssetDto> {
+        if (html.isBlank()) return emptyList()
+        val expectedPrefix = "/$owner/$repo/releases/download/"
+        val seenUrls = linkedSetOf<String>()
+        val results = mutableListOf<GitHubAssetDto>()
+
+        HREF_REGEX.findAll(html).forEach { match ->
+            val rawHref = match.groupValues[1].trim()
+            val pathOnly = rawHref.substringBefore('?').substringBefore('#')
+            if (!pathOnly.endsWith(".apk", ignoreCase = true)) return@forEach
+
+            val downloadUrl = when {
+                rawHref.startsWith("https://", ignoreCase = true) ||
+                    rawHref.startsWith("http://", ignoreCase = true) -> rawHref
+                rawHref.startsWith(expectedPrefix, ignoreCase = true) -> "https://github.com$rawHref"
+                rawHref.startsWith("/") && rawHref.contains("/releases/download/", ignoreCase = true) ->
+                    "https://github.com$rawHref"
+                else -> return@forEach
+            }
+            if (!seenUrls.add(downloadUrl)) return@forEach
+
+            val rawFileName = pathOnly.substringAfterLast('/')
+            val fileName = runCatching { URLDecoder.decode(rawFileName, "UTF-8") }.getOrDefault(rawFileName)
+            results.add(
+                GitHubAssetDto(
+                    name = fileName,
+                    contentType = "application/vnd.android.package-archive",
+                    size = 0L,
+                    browserDownloadUrl = downloadUrl
+                )
+            )
+        }
+        return results
     }
 }

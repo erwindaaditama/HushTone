@@ -41,7 +41,7 @@ HushTone generates continuous **White**, **Pink**, and **Brown** noise mathemati
 | **Audio & DSP** | Android `AudioTrack` (`44.1 kHz`, 16-bit PCM), Custom 64-bit `Double` Biquad IIR Filters |
 | **Persistence** | Jetpack DataStore (Preferences) |
 | **Background Execution** | Android Foreground Service (`mediaPlayback`) |
-| **Updates & Networking** | Retrofit, OkHttp, Moshi `JsonReader` (GitHub Releases API), `FileProvider` |
+| **Updates & Networking** | OkHttp, Moshi `JsonReader` (GitHub Releases API), `FileProvider` |
 | **Build System** | Gradle Kotlin DSL (`AGP 9.1.1`), Version Catalog (`libs.versions.toml`) |
 | **SDK Compatibility** | `minSdk 24` (Android 7.0) · `targetSdk 36` · `compileSdk 36` |
 | **Testing** | JUnit 4, Kotlinx Coroutines Test, Robolectric |

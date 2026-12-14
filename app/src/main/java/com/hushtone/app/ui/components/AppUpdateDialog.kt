@@ -385,6 +385,24 @@ fun AppUpdateDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = glass.textSecondary
                     )
+                    if (!updateState.errorDetail.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(glass.contentInnerWell)
+                                .border(1.dp, glass.glassBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.update_error_detail, updateState.errorDetail),
+                                style = MonoNumericStyle.merge(MaterialTheme.typography.bodySmall),
+                                color = glass.textMuted,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -44,6 +44,7 @@ sealed interface UpdateUiState {
     data class Error(
         val errorType: UpdateErrorType,
         val release: ReleaseInfo? = null,
+        val errorDetail: String? = null,
         val showPrompt: Boolean = true
     ) : UpdateUiState
 }
@@ -52,7 +53,7 @@ internal sealed interface UpdateCheckResult {
     data object Unconfigured : UpdateCheckResult
     data class UpToDate(val latestVersion: String? = null) : UpdateCheckResult
     data class Available(val release: ReleaseInfo) : UpdateCheckResult
-    data object NetworkError : UpdateCheckResult
+    data class NetworkError(val detail: String? = null) : UpdateCheckResult
 }
 
 internal sealed interface DownloadProgress {

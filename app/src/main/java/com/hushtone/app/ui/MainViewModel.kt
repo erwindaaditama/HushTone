@@ -149,9 +149,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         showPrompt = shouldShowPrompt
                     )
                 }
-                UpdateCheckResult.NetworkError -> {
+                is UpdateCheckResult.NetworkError -> {
                     _updateState.value = if (isManual) {
-                        UpdateUiState.Error(errorType = UpdateErrorType.NETWORK, showPrompt = true)
+                        UpdateUiState.Error(
+                            errorType = UpdateErrorType.NETWORK,
+                            errorDetail = result.detail,
+                            showPrompt = true
+                        )
                     } else {
                         UpdateUiState.Idle
                     }
@@ -231,10 +235,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                val summary = listOfNotNull(
+                    t::class.simpleName,
+                    t.message?.trim()?.takeIf { it.isNotEmpty() }
+                ).joinToString(": ").ifBlank { null }
                 _updateState.value = UpdateUiState.Error(
                     errorType = UpdateErrorType.DOWNLOAD,
                     release = release,
+                    errorDetail = summary,
                     showPrompt = true
                 )
             }

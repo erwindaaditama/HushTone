@@ -15,20 +15,196 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import retrofit2.HttpException
-import retrofit2.Retrofit
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+
+internal class GitHubReleaseFetcher(private val apiClient: OkHttpClient) {
+
+    fun fetchLatestUpdate(
+        owner: String,
+        repo: String,
+        currentVersion: String
+    ): UpdateCheckResult {
+        return try {
+            val latestRequest = buildApiRequest("https://api.github.com/repos/$owner/$repo/releases/latest")
+            apiClient.newCall(latestRequest).execute().use { response ->
+                when (response.code) {
+                    in 200..299 -> {
+                        val body = response.body
+                            ?: return UpdateCheckResult.NetworkError("Empty GitHub API response")
+                        val dto = GitHubReleaseJsonParser.parseRelease(body.source())
+                        if (!dto.draft && !dto.prerelease) {
+                            if (dto.tagName.isBlank()) {
+                                return UpdateCheckResult.NetworkError("GitHub response missing tag_name")
+                            }
+                            GitHubUpdateRepository.evaluateReleaseDto(
+                                dto = dto,
+                                owner = owner,
+                                repo = repo,
+                                currentVersion = currentVersion
+                            )
+                        } else {
+                            fetchRecentReleasesFromApi(owner, repo, currentVersion)
+                        }
+                    }
+
+                    404 -> fetchRecentReleasesFromApi(owner, repo, currentVersion)
+                    403, 429, in 500..599 -> fetchViaGitHubWebFallback(
+                        owner = owner,
+                        repo = repo,
+                        currentVersion = currentVersion,
+                        triggerStatus = response.code
+                    )
+
+                    else -> UpdateCheckResult.NetworkError("HTTP ${response.code}")
+                }
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            UpdateCheckResult.NetworkError(formatThrowableDetail(t))
+        }
+    }
+
+    private fun fetchRecentReleasesFromApi(
+        owner: String,
+        repo: String,
+        currentVersion: String
+    ): UpdateCheckResult {
+        val recentRequest = buildApiRequest("https://api.github.com/repos/$owner/$repo/releases?per_page=5")
+        return apiClient.newCall(recentRequest).execute().use { response ->
+            when (response.code) {
+                in 200..299 -> {
+                    val body = response.body
+                        ?: return UpdateCheckResult.NetworkError("Empty GitHub releases response")
+                    val releases = GitHubReleaseJsonParser.parseReleaseList(body.source())
+                    val dto = releases.firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
+                        ?: return UpdateCheckResult.UpToDate(latestVersion = null)
+                    GitHubUpdateRepository.evaluateReleaseDto(
+                        dto = dto,
+                        owner = owner,
+                        repo = repo,
+                        currentVersion = currentVersion
+                    )
+                }
+
+                403, 429, in 500..599 -> fetchViaGitHubWebFallback(
+                    owner = owner,
+                    repo = repo,
+                    currentVersion = currentVersion,
+                    triggerStatus = response.code
+                )
+
+                404 -> UpdateCheckResult.NetworkError("HTTP 404 (repo not found or private)")
+                else -> UpdateCheckResult.NetworkError("HTTP ${response.code}")
+            }
+        }
+    }
+
+    private fun fetchViaGitHubWebFallback(
+        owner: String,
+        repo: String,
+        currentVersion: String,
+        triggerStatus: Int
+    ): UpdateCheckResult {
+        val webRequest = Request.Builder()
+            .url("https://github.com/$owner/$repo/releases/latest")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .build()
+
+        return apiClient.newCall(webRequest).execute().use { response ->
+            if (!response.isSuccessful) {
+                return UpdateCheckResult.NetworkError(
+                    "HTTP $triggerStatus; web check HTTP ${response.code}"
+                )
+            }
+            val finalUrl = response.request.url.toString()
+            val tag = GitHubWebFallbackParser.extractTagFromReleaseUrl(finalUrl)
+            if (tag.isNullOrBlank()) {
+                return if (finalUrl.contains("/releases")) {
+                    UpdateCheckResult.UpToDate(latestVersion = null)
+                } else {
+                    UpdateCheckResult.NetworkError("HTTP $triggerStatus; unexpected redirect")
+                }
+            }
+
+            val normalized = ReleaseVersionComparator.normalizeTag(tag)
+            if (!ReleaseVersionComparator.isNewerVersion(tag, currentVersion)) {
+                return UpdateCheckResult.UpToDate(latestVersion = normalized)
+            }
+
+            val assets = fetchApkAssetsFromExpandedHtml(owner, repo, tag)
+            val dto = GitHubReleaseDto(
+                tagName = tag,
+                name = "HushTone v$normalized",
+                htmlUrl = finalUrl,
+                assets = assets
+            )
+            GitHubUpdateRepository.evaluateReleaseDto(
+                dto = dto,
+                owner = owner,
+                repo = repo,
+                currentVersion = currentVersion
+            )
+        }
+    }
+
+    private fun fetchApkAssetsFromExpandedHtml(
+        owner: String,
+        repo: String,
+        tag: String
+    ): List<GitHubAssetDto> {
+        return runCatching {
+            val encodedTag = URLEncoder.encode(tag, "UTF-8").replace("+", "%20")
+            val request = Request.Builder()
+                .url("https://github.com/$owner/$repo/releases/expanded_assets/$encodedTag")
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html")
+                .build()
+            apiClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use emptyList()
+                val html = response.body?.string().orEmpty()
+                GitHubWebFallbackParser.extractApkAssetsFromExpandedAssetsHtml(html, owner, repo)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun buildApiRequest(url: String): Request {
+        return Request.Builder()
+            .url(url)
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", USER_AGENT)
+            .build()
+    }
+
+    private fun formatThrowableDetail(t: Throwable): String {
+        val name = t::class.simpleName ?: "NetworkError"
+        val msg = t.message?.trim()?.takeIf { it.isNotEmpty() }
+        return if (msg != null) "$name: $msg" else name
+    }
+
+    private companion object {
+        const val USER_AGENT = "HushTone-Android-Updater"
+    }
+}
 
 internal class GitHubUpdateRepository(private val appContext: Context) {
 
     private val apiClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val downloadClient = OkHttpClient.Builder()
@@ -38,11 +214,7 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
         .followSslRedirects(true)
         .build()
 
-    private val releaseApi: GitHubReleaseApi = Retrofit.Builder()
-        .baseUrl("https://api.github.com/")
-        .client(apiClient)
-        .build()
-        .create(GitHubReleaseApi::class.java)
+    private val releaseFetcher = GitHubReleaseFetcher(apiClient)
 
     fun isConfigured(): Boolean = parseOwnerRepo(BuildConfig.GITHUB_REPO) != null
 
@@ -52,48 +224,11 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
         val (owner, repo) = parseOwnerRepo(BuildConfig.GITHUB_REPO)
             ?: return@withContext UpdateCheckResult.Unconfigured
 
-        runCatching {
-            val dto = fetchBestReleaseDto(owner = owner, repo = repo)
-                ?: return@withContext UpdateCheckResult.UpToDate(latestVersion = null)
-            evaluateReleaseDto(
-                dto = dto,
-                owner = owner,
-                repo = repo,
-                currentVersion = currentVersion
-            )
-        }.getOrElse { throwable ->
-            if (throwable is CancellationException) throw throwable
-            UpdateCheckResult.NetworkError
-        }
-    }
-
-    private suspend fun fetchBestReleaseDto(owner: String, repo: String): GitHubReleaseDto? {
-        return try {
-            val latest = releaseApi.getLatestRelease(owner = owner, repo = repo).use { body ->
-                GitHubReleaseJsonParser.parseRelease(body.source())
-            }
-            if (!latest.draft && !latest.prerelease) {
-                if (latest.tagName.isBlank()) {
-                    throw IOException("GitHub release missing tag_name")
-                }
-                latest
-            } else {
-                findFirstPublishedRelease(owner, repo)
-            }
-        } catch (http: HttpException) {
-            if (http.code() == 404) {
-                findFirstPublishedRelease(owner, repo)
-            } else {
-                throw http
-            }
-        }
-    }
-
-    private suspend fun findFirstPublishedRelease(owner: String, repo: String): GitHubReleaseDto? {
-        val recent = releaseApi.getRecentReleases(owner = owner, repo = repo).use { body ->
-            GitHubReleaseJsonParser.parseReleaseList(body.source())
-        }
-        return recent.firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
+        releaseFetcher.fetchLatestUpdate(
+            owner = owner,
+            repo = repo,
+            currentVersion = currentVersion
+        )
     }
 
     fun downloadApk(release: ReleaseInfo): Flow<DownloadProgress> = flow {
@@ -222,7 +357,7 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
             currentVersion: String
         ): UpdateCheckResult {
             if (dto.tagName.isBlank()) {
-                return UpdateCheckResult.NetworkError
+                return UpdateCheckResult.NetworkError("GitHub response missing tag_name")
             }
             val normalizedVersion = ReleaseVersionComparator.normalizeTag(dto.tagName)
             if (!ReleaseVersionComparator.isNewerVersion(dto.tagName, currentVersion)) {
