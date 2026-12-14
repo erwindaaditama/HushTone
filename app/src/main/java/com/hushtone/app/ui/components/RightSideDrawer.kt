@@ -714,7 +714,7 @@ private fun CheckUpdatesMenuButton(
 
     val statusBadge: String? = when (updateState) {
         UpdateUiState.Checking -> stringResource(R.string.update_status_checking)
-        UpdateUiState.UpToDate -> stringResource(R.string.update_status_up_to_date)
+        is UpdateUiState.UpToDate -> stringResource(R.string.update_status_up_to_date)
         is UpdateUiState.Available -> stringResource(R.string.update_status_available, updateState.release.versionName)
         is UpdateUiState.Downloading -> {
             if (updateState.totalBytes > 0L) {
@@ -778,11 +778,20 @@ private fun CheckUpdatesMenuButton(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val versionSubtitle = if (updateState is UpdateUiState.UpToDate && !updateState.latestVersion.isNullOrBlank()) {
+                stringResource(
+                    R.string.update_menu_version_synced,
+                    BuildConfig.VERSION_NAME,
+                    updateState.latestVersion
+                )
+            } else {
+                stringResource(R.string.update_menu_version, BuildConfig.VERSION_NAME)
+            }
             Text(
-                text = stringResource(R.string.update_menu_version, BuildConfig.VERSION_NAME),
+                text = versionSubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = glass.textSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

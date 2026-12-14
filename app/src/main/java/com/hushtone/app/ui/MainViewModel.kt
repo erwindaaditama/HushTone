@@ -135,8 +135,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 UpdateCheckResult.Unconfigured -> {
                     _updateState.value = UpdateUiState.Unconfigured(showPrompt = isManual)
                 }
-                UpdateCheckResult.UpToDate -> {
-                    _updateState.value = if (isManual) UpdateUiState.UpToDate else UpdateUiState.Idle
+                is UpdateCheckResult.UpToDate -> {
+                    _updateState.value = if (isManual) {
+                        UpdateUiState.UpToDate(latestVersion = result.latestVersion)
+                    } else {
+                        UpdateUiState.Idle
+                    }
                 }
                 is UpdateCheckResult.Available -> {
                     val shouldShowPrompt = isManual || result.release.tagName != dismissedAutoPromptTag

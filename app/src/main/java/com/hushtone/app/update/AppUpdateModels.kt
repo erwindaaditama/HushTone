@@ -21,7 +21,7 @@ enum class UpdateErrorType {
 sealed interface UpdateUiState {
     data object Idle : UpdateUiState
     data object Checking : UpdateUiState
-    data object UpToDate : UpdateUiState
+    data class UpToDate(val latestVersion: String? = null) : UpdateUiState
     data class Unconfigured(val showPrompt: Boolean = false) : UpdateUiState
     data class Available(
         val release: ReleaseInfo,
@@ -50,7 +50,7 @@ sealed interface UpdateUiState {
 
 internal sealed interface UpdateCheckResult {
     data object Unconfigured : UpdateCheckResult
-    data object UpToDate : UpdateCheckResult
+    data class UpToDate(val latestVersion: String? = null) : UpdateCheckResult
     data class Available(val release: ReleaseInfo) : UpdateCheckResult
     data object NetworkError : UpdateCheckResult
 }

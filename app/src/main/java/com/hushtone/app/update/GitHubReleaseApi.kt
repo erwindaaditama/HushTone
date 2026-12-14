@@ -4,6 +4,7 @@ import com.squareup.moshi.Json
 import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 internal data class GitHubReleaseDto(
     @field:Json(name = "tag_name") val tagName: String = "",
@@ -26,11 +27,25 @@ internal interface GitHubReleaseApi {
     @Headers(
         "Accept: application/vnd.github+json",
         "X-GitHub-Api-Version: 2022-11-28",
-        "User-Agent: HushTone-Android-Updater"
+        "User-Agent: HushTone-Android-Updater",
+        "Cache-Control: no-cache"
     )
     @GET("repos/{owner}/{repo}/releases/latest")
     suspend fun getLatestRelease(
         @Path("owner") owner: String,
         @Path("repo") repo: String
     ): GitHubReleaseDto
+
+    @Headers(
+        "Accept: application/vnd.github+json",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "User-Agent: HushTone-Android-Updater",
+        "Cache-Control: no-cache"
+    )
+    @GET("repos/{owner}/{repo}/releases")
+    suspend fun getRecentReleases(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("per_page") perPage: Int = 5
+    ): List<GitHubReleaseDto>
 }

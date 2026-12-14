@@ -18,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
@@ -59,17 +60,15 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
             ?: return@withContext UpdateCheckResult.Unconfigured
 
         runCatching {
-            val dto = releaseApi.getLatestRelease(owner = owner, repo = repo)
-            if (dto.draft || dto.prerelease || dto.tagName.isBlank()) {
-                return@withContext UpdateCheckResult.UpToDate
-            }
+            val dto = fetchBestReleaseDto(owner = owner, repo = repo)
+                ?: return@withContext UpdateCheckResult.UpToDate(latestVersion = null)
 
+            val normalizedVersion = ReleaseVersionComparator.normalizeTag(dto.tagName)
             if (!ReleaseVersionComparator.isNewerVersion(dto.tagName, currentVersion)) {
-                return@withContext UpdateCheckResult.UpToDate
+                return@withContext UpdateCheckResult.UpToDate(latestVersion = normalizedVersion)
             }
 
             val apkAsset = selectBestApkAsset(dto.assets)
-            val normalizedVersion = ReleaseVersionComparator.normalizeTag(dto.tagName)
             val cleanTitle = dto.name?.trim()?.takeIf { it.isNotEmpty() } ?: "HushTone v$normalizedVersion"
             val cleanNotes = formatReleaseNotes(dto.body.orEmpty())
 
@@ -87,6 +86,25 @@ internal class GitHubUpdateRepository(private val appContext: Context) {
             )
         }.getOrElse {
             UpdateCheckResult.NetworkError
+        }
+    }
+
+    private suspend fun fetchBestReleaseDto(owner: String, repo: String): GitHubReleaseDto? {
+        return try {
+            val latest = releaseApi.getLatestRelease(owner = owner, repo = repo)
+            if (!latest.draft && !latest.prerelease && latest.tagName.isNotBlank()) {
+                latest
+            } else {
+                releaseApi.getRecentReleases(owner = owner, repo = repo)
+                    .firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
+            }
+        } catch (http: HttpException) {
+            if (http.code() == 404) {
+                releaseApi.getRecentReleases(owner = owner, repo = repo)
+                    .firstOrNull { !it.draft && !it.prerelease && it.tagName.isNotBlank() }
+            } else {
+                throw http
+            }
         }
     }
 
