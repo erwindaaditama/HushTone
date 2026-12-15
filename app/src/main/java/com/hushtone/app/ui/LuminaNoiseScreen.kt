@@ -2,10 +2,12 @@ package com.hushtone.app.ui
 
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
@@ -597,8 +599,18 @@ fun LuminaNoiseScreen(
 
         AnimatedVisibility(
             visible = showUserGuide,
-            enter = slideInHorizontally(animationSpec = tween(240)) { it / 5 } + fadeIn(tween(200)),
-            exit = slideOutHorizontally(animationSpec = tween(220)) { it / 4 } + fadeOut(tween(180)),
+            enter = scaleIn(
+                initialScale = 0.93f,
+                animationSpec = spring(
+                    dampingRatio = 0.84f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            ),
+            exit = slideOutHorizontally(
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            ) { fullWidth -> fullWidth },
             label = "user_guide_overlay"
         ) {
             UserGuideScreen(
