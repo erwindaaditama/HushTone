@@ -95,6 +95,7 @@ import com.hushtone.app.model.hasGraphicChanges
 import com.hushtone.app.model.hasParametricChanges
 import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.LocalTvFocusHost
 import com.hushtone.app.ui.theme.MonoNumericStyle
 import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
@@ -224,7 +225,11 @@ fun EqualizerCard(
                                         .heightIn(min = 44.dp)
                                         .slidingSelectorItem(modeTabController, index)
                                         .liquidGlassPressScale(interactionSource = tabInteraction, pressedScale = 0.96f)
-                                        .tvFocusAppearance(shape = CircleShape, cornerRadius = 22.dp, showRing = false)
+                                        .tvFocusAppearance(
+                                            shape = CircleShape,
+                                            cornerRadius = 22.dp,
+                                            showRing = LocalTvFocusHost.current != null
+                                        )
                                         .clip(CircleShape)
                                         .clickable(
                                             interactionSource = tabInteraction,
@@ -396,7 +401,7 @@ private fun SlimVerticalMixerBar(
                 cornerRadius = 10.dp,
                 focusedScale = 1.03f,
                 ringColorOverride = if (isEditing) glass.accentIce else null,
-                showRing = isEditing
+                showRing = isEditing || LocalTvFocusHost.current != null
             )
             .clip(bandShape)
             .background(if (isEditing) glass.accentIce.copy(alpha = 0.14f) else Color.Transparent)
@@ -771,7 +776,7 @@ private fun PureGraphParametricPanel(
                                     shape = pillShape,
                                     cornerRadius = 20.dp,
                                     ringColorOverride = if (isAdjustingNode) glass.accentIce else null,
-                                    showRing = isAdjustingNode
+                                    showRing = isAdjustingNode || LocalTvFocusHost.current != null
                                 )
                                 .clip(pillShape)
                                 .background(

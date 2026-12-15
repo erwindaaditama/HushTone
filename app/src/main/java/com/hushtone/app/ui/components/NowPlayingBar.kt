@@ -214,6 +214,8 @@ fun NowPlayingBar(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val expandInteraction = remember { MutableInteractionSource() }
+
             // Top of stack: Liquid Glass Volume capsule expanding upward
             LiquidGlassBlurredSurface(
                 backdropLayer = backdropLayer,
@@ -225,33 +227,9 @@ fun NowPlayingBar(
                 modifier = Modifier
                     .width(collapsedSize)
                     .height(capsuleHeight)
-            ) {
-                AnimatedContent(
-                    targetState = isVolumeExpanded,
-                    transitionSpec = {
-                        fadeIn(tween(durationMillis = 200)) togetherWith
-                            fadeOut(tween(durationMillis = 140))
-                    },
-                    label = "volumeVerticalCapsuleContent"
-                ) { expanded ->
-                    if (!expanded) {
-                        LaunchedEffect(wasVolumeExpanded, isTvDevice) {
-                            if (wasVolumeExpanded) {
-                                wasVolumeExpanded = false
-                                isExpandedVolumeFocused = false
-                                if (isTvDevice && shouldRestoreCollapsedFocus) {
-                                    shouldRestoreCollapsedFocus = false
-                                    runCatching { collapsedVolumeFocusRequester.requestFocus() }
-                                } else {
-                                    shouldRestoreCollapsedFocus = false
-                                }
-                            }
-                        }
-
-                        val expandInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
+                    .then(
+                        if (!isVolumeExpanded) {
+                            Modifier
                                 .liquidGlassPressScale(
                                     interactionSource = expandInteraction,
                                     pressedScale = 0.92f
@@ -276,7 +254,36 @@ fun NowPlayingBar(
                                     interactionTick++
                                     isVolumeExpanded = true
                                 }
-                                .testTag("volume_expand_button"),
+                                .testTag("volume_expand_button")
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                AnimatedContent(
+                    targetState = isVolumeExpanded,
+                    transitionSpec = {
+                        fadeIn(tween(durationMillis = 200)) togetherWith
+                            fadeOut(tween(durationMillis = 140))
+                    },
+                    label = "volumeVerticalCapsuleContent"
+                ) { expanded ->
+                    if (!expanded) {
+                        LaunchedEffect(wasVolumeExpanded, isTvDevice) {
+                            if (wasVolumeExpanded) {
+                                wasVolumeExpanded = false
+                                isExpandedVolumeFocused = false
+                                if (isTvDevice && shouldRestoreCollapsedFocus) {
+                                    shouldRestoreCollapsedFocus = false
+                                    runCatching { collapsedVolumeFocusRequester.requestFocus() }
+                                } else {
+                                    shouldRestoreCollapsedFocus = false
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
                             SpeakerIconGlyph(
@@ -365,11 +372,11 @@ fun NowPlayingBar(
     } else {
         // Portrait: Bottom-left morphing Volume capsule (expands rightward) + bottom-right Play/Stop
         val rowModifier = modifier
+            .onSizeChanged { onRestingHeightChanged(it.height) }
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)
             .widthIn(max = 600.dp)
             .fillMaxWidth()
-            .onSizeChanged { onRestingHeightChanged(it.height) }
 
         Row(
             modifier = rowModifier,
@@ -394,6 +401,8 @@ fun NowPlayingBar(
                     label = "volumeCapsuleWidth"
                 )
 
+                val expandInteraction = remember { MutableInteractionSource() }
+
                 LiquidGlassBlurredSurface(
                     backdropLayer = backdropLayer,
                     rootOriginInRoot = rootOriginInRoot,
@@ -404,6 +413,31 @@ fun NowPlayingBar(
                     modifier = Modifier
                         .width(capsuleWidth)
                         .height(collapsedSize)
+                        .then(
+                            if (!isVolumeExpanded) {
+                                Modifier
+                                    .liquidGlassPressScale(
+                                        interactionSource = expandInteraction,
+                                        pressedScale = 0.92f
+                                    )
+                                    .focusRequester(collapsedVolumeFocusRequester)
+                                    .tvFocusAppearance(
+                                        shape = CircleShape,
+                                        cornerRadius = 27.dp,
+                                        focusedScale = 1.05f
+                                    )
+                                    .clickable(
+                                        interactionSource = expandInteraction,
+                                        indication = androidx.compose.material3.ripple()
+                                    ) {
+                                        interactionTick++
+                                        isVolumeExpanded = true
+                                    }
+                                    .testTag("volume_expand_button")
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     AnimatedContent(
                         targetState = isVolumeExpanded,
@@ -427,28 +461,8 @@ fun NowPlayingBar(
                                 }
                             }
 
-                            val expandInteraction = remember { MutableInteractionSource() }
                             Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .liquidGlassPressScale(
-                                        interactionSource = expandInteraction,
-                                        pressedScale = 0.92f
-                                    )
-                                    .focusRequester(collapsedVolumeFocusRequester)
-                                    .tvFocusAppearance(
-                                        shape = CircleShape,
-                                        cornerRadius = 27.dp,
-                                        focusedScale = 1.05f
-                                    )
-                                    .clickable(
-                                        interactionSource = expandInteraction,
-                                        indication = androidx.compose.material3.ripple()
-                                    ) {
-                                        interactionTick++
-                                        isVolumeExpanded = true
-                                    }
-                                    .testTag("volume_expand_button"),
+                                modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
                                 SpeakerIconGlyph(
@@ -655,8 +669,10 @@ private fun MinimalVerticalVolumeBar(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val isTvDevice = rememberIsTvDevice()
     var heightPx by remember { mutableIntStateOf(1) }
     var isDragging by remember { mutableStateOf(false) }
+    var isSliderFocused by remember { mutableStateOf(false) }
 
     val displayedVolume by animateFloatAsState(
         targetValue = volume.coerceIn(0f, 1f),
@@ -664,7 +680,11 @@ private fun MinimalVerticalVolumeBar(
         label = "verticalVolumeFillAnimation"
     )
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.24f else 1f,
+        targetValue = when {
+            isDragging -> 1.24f
+            isSliderFocused && isTvDevice -> 1.12f
+            else -> 1f
+        },
         animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
         label = "verticalVolumeThumbScale"
     )
@@ -680,7 +700,8 @@ private fun MinimalVerticalVolumeBar(
     Box(
         modifier = modifier
             .width(48.dp)
-            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.01f)
+            .onFocusChanged { isSliderFocused = it.isFocused }
+            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.025f)
             .onKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> {
@@ -835,8 +856,10 @@ private fun MinimalHorizontalVolumeBar(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val isTvDevice = rememberIsTvDevice()
     var widthPx by remember { mutableIntStateOf(1) }
     var isDragging by remember { mutableStateOf(false) }
+    var isSliderFocused by remember { mutableStateOf(false) }
 
     val displayedVolume by animateFloatAsState(
         targetValue = volume.coerceIn(0f, 1f),
@@ -844,7 +867,11 @@ private fun MinimalHorizontalVolumeBar(
         label = "volumeBarFillAnimation"
     )
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.24f else 1f,
+        targetValue = when {
+            isDragging -> 1.24f
+            isSliderFocused && isTvDevice -> 1.12f
+            else -> 1f
+        },
         animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
         label = "volumeThumbScale"
     )
@@ -860,7 +887,8 @@ private fun MinimalHorizontalVolumeBar(
     Box(
         modifier = modifier
             .height(48.dp)
-            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.01f)
+            .onFocusChanged { isSliderFocused = it.isFocused }
+            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.025f)
             .onKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {

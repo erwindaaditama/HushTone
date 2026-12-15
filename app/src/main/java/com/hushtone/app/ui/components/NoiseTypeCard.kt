@@ -46,6 +46,7 @@ import androidx.compose.ui.util.lerp
 import com.hushtone.app.model.NoiseType
 import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.LocalTvFocusHost
 import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberSlidingSelectorController
@@ -239,7 +240,11 @@ private fun NoiseOptionTile(
         modifier = modifier
             .heightIn(min = 48.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.96f)
-            .tvFocusAppearance(shape = shape, cornerRadius = 16.dp, showRing = false)
+            .tvFocusAppearance(
+                shape = shape,
+                cornerRadius = 16.dp,
+                showRing = LocalTvFocusHost.current != null
+            )
             .clip(shape)
             .background(bgColor)
             .border(width = 1.dp, color = borderColor, shape = shape)

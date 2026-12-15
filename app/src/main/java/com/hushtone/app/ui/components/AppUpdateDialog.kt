@@ -53,6 +53,7 @@ import com.hushtone.app.BuildConfig
 import com.hushtone.app.R
 import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.MonoNumericStyle
+import com.hushtone.app.ui.theme.TvFocusHostOverlay
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
@@ -102,9 +103,10 @@ fun AppUpdateDialog(
         )
     ) {
         val cardShape = RoundedCornerShape(26.dp)
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+        TvFocusHostOverlay(isActive = true) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(max = 430.dp)
                 .fillMaxWidth()
                 .clip(cardShape)
@@ -445,6 +447,7 @@ fun AppUpdateDialog(
                 }
 
                 else -> Unit
+            }
             }
         }
     }

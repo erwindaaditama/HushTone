@@ -84,6 +84,7 @@ import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LiquidGlassBackdrop
 import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.TvFocusHostOverlay
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
@@ -207,6 +208,10 @@ fun UserGuideScreen(
                 rootOriginInRoot = coords.positionInRoot()
             }
     ) {
+        TvFocusHostOverlay(
+            isActive = true,
+            modifier = Modifier.fillMaxSize()
+        ) {
         // Layer 1: Clean tonal content cards recorded into GraphicsLayer so scrolling cards refract under floating capsules
         Box(
             modifier = Modifier
@@ -474,6 +479,7 @@ fun UserGuideScreen(
                         .background(glass.accentIce.copy(alpha = thumbAlpha))
                 )
             }
+        }
         }
     }
 }

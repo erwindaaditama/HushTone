@@ -85,7 +85,9 @@ import com.hushtone.app.R
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.LocalTvFocusHost
 import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
+import com.hushtone.app.ui.theme.TvFocusHostOverlay
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.rememberSlidingSelectorController
@@ -372,12 +374,16 @@ fun RightSideDrawerOverlay(
                     }
                     .testTag("right_side_drawer")
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding()
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                TvFocusHostOverlay(
+                    isActive = isInteractiveOpen,
+                    modifier = Modifier.fillMaxSize()
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                    ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -460,6 +466,7 @@ fun RightSideDrawerOverlay(
                             onClick = onCheckForUpdates
                         )
                     }
+                }
                 }
             }
         }
@@ -552,7 +559,11 @@ private fun ThemeOptionButton(
         modifier = modifier
             .heightIn(min = 56.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
-            .tvFocusAppearance(shape = shape, cornerRadius = 14.dp, showRing = false)
+            .tvFocusAppearance(
+                shape = shape,
+                cornerRadius = 14.dp,
+                showRing = LocalTvFocusHost.current != null
+            )
             .clip(shape)
             .background(
                 if (selected) Color.Transparent

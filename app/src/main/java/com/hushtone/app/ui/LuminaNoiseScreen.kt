@@ -96,6 +96,7 @@ import com.hushtone.app.ui.components.rightDrawerSwipeTarget
 import com.hushtone.app.ui.theme.BackdropAmbientHalo
 import com.hushtone.app.ui.theme.LiquidGlassBackdrop
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.TvFocusHostOverlay
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
@@ -215,6 +216,7 @@ fun LuminaNoiseScreen(
                     }
                 )
         ) {
+            val availableMaxHeight = maxHeight
             val isLandscape = maxWidth > maxHeight
             val isTvLandscape = isTvDevice && maxWidth >= 700.dp
 
@@ -242,6 +244,15 @@ fun LuminaNoiseScreen(
                 }
             }
 
+            val isMainFocusHostActive = drawerController.openFraction <= 0.02f &&
+                !showUserGuide &&
+                !isAudioOnlyActive &&
+                !isUpdateDialogVisible
+
+            TvFocusHostOverlay(
+                isActive = isMainFocusHostActive,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 // Layer 1 (Recorded): Atmospheric backdrop + Scroll-locked Ambient Halo + Cards
                 Box(
                     modifier = Modifier
@@ -535,13 +546,14 @@ fun LuminaNoiseScreen(
                     onVolumeTouchActive = { active -> isVolumeTouchActive = active },
                     isLandscape = isLandscape,
                     isTvLandscape = isTvLandscape,
-                    maxAvailableHeight = maxHeight,
+                    maxAvailableHeight = availableMaxHeight,
                     playFocusRequester = if (isTvDevice) playFocusRequester else null,
                     onRestingHeightChanged = { dockHeightPx = it },
                     modifier = Modifier.align(
                         if (isLandscape) Alignment.BottomEnd else Alignment.BottomCenter
                     )
                 )
+            }
 
                 // Layer 3: Right Side Drawer (Swipe on phone, Menu button / remote Menu key on TV)
                 RightSideDrawerOverlay(

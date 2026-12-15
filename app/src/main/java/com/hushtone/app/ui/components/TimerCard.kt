@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import com.hushtone.app.model.TimerState
 import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.LocalTvFocusHost
 import com.hushtone.app.ui.theme.MonoNumericStyle
 import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
@@ -578,7 +579,11 @@ private fun TimerPill(
         modifier = modifier
             .heightIn(min = 48.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
-            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, showRing = false)
+            .tvFocusAppearance(
+                shape = CircleShape,
+                cornerRadius = 24.dp,
+                showRing = LocalTvFocusHost.current != null
+            )
             .clip(CircleShape)
             .background(bgColor)
             .border(
