@@ -1,12 +1,8 @@
 package com.hushtone.app.ui
 
-import androidx.activity.BackEventCompat
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
@@ -91,7 +87,6 @@ import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -196,43 +191,18 @@ fun UserGuideScreen(
         }
     }
 
-    val backProgress = remember { Animatable(0f) }
-    var backSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    BackHandler(enabled = true, onBack = onBack)
 
-    PredictiveBackHandler(enabled = true) { progress ->
-        try {
-            progress.collect { backEvent ->
-                backSwipeEdge = backEvent.swipeEdge
-                backProgress.snapTo(backEvent.progress.coerceIn(0f, 1f))
-            }
-            onBack()
-        } catch (e: CancellationException) {
-            backProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.85f,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-            throw e
-        }
-    }
-
-    val predictiveP = backProgress.value
-    val shiftDirection = if (backSwipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-    val predictiveScale = 1f - (0.09f * predictiveP)
-    val predictiveShiftX = with(density) { 44.dp.toPx() * predictiveP * shiftDirection }
-    val predictiveAlpha = 1f - (0.14f * predictiveP)
-
+    val rootTapBlockerInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                scaleX = predictiveScale
-                scaleY = predictiveScale
-                translationX = predictiveShiftX
-                alpha = predictiveAlpha
-            }
+            .clickable(
+                interactionSource = rootTapBlockerInteraction,
+                indication = null,
+                onClick = {}
+            )
+            .focusProperties { canFocus = false }
             .onGloballyPositioned { coords ->
                 rootOriginInRoot = coords.positionInRoot()
             }
@@ -264,6 +234,9 @@ fun UserGuideScreen(
                                     .focusProperties {
                                         canFocus = scrollState.maxValue > 0
                                         up = backFocusRequester
+                                        down = pageFocusRequester
+                                        left = pageFocusRequester
+                                        right = pageFocusRequester
                                     }
                                     .onFocusChanged { isPageFocused = it.isFocused }
                                     .onPreviewKeyEvent { keyEvent ->
@@ -375,8 +348,13 @@ fun UserGuideScreen(
                         .liquidGlassPressScale(interactionSource = backInteraction, pressedScale = 0.90f)
                         .focusRequester(backFocusRequester)
                         .focusProperties {
-                            if (isTvDevice && scrollState.maxValue > 0) {
-                                down = pageFocusRequester
+                            up = backFocusRequester
+                            left = backFocusRequester
+                            right = backFocusRequester
+                            down = if (isTvDevice && scrollState.maxValue > 0) {
+                                pageFocusRequester
+                            } else {
+                                backFocusRequester
                             }
                         }
                         .onPreviewKeyEvent { keyEvent ->

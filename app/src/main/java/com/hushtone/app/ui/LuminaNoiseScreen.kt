@@ -1,13 +1,12 @@
 package com.hushtone.app.ui
 
 import android.view.KeyEvent as AndroidKeyEvent
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
@@ -135,117 +134,113 @@ fun LuminaNoiseScreen(
     modifier: Modifier = Modifier
 ) {
     var showUserGuide by rememberSaveable { mutableStateOf(false) }
+    var wasUserGuideOpen by remember { mutableStateOf(false) }
 
-    AnimatedContent(
-        targetState = showUserGuide,
-        transitionSpec = {
-            if (targetState) {
-                (slideInHorizontally(animationSpec = tween(260)) { it / 4 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(animationSpec = tween(260)) { -it / 6 } + fadeOut(tween(180)))
-            } else {
-                (slideInHorizontally(animationSpec = tween(260)) { -it / 6 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(animationSpec = tween(260)) { it / 4 } + fadeOut(tween(180)))
-            }
-        },
-        label = "screenTransition",
-        modifier = modifier.fillMaxSize()
-    ) { isGuideOpen ->
-        if (isGuideOpen) {
-            UserGuideScreen(
-                onBack = { showUserGuide = false }
-            )
-        } else {
-            val isTvDevice = rememberIsTvDevice()
-            val glass = LocalLiquidGlass.current
-            val density = LocalDensity.current
-            val scrollState = rememberScrollState()
-            val overscrollState = rememberRubberBandOverscrollState()
-            val drawerController = rememberRightDrawerController()
-            val backdropLayer = rememberGraphicsLayer()
-            val playFocusRequester = remember { FocusRequester() }
-            val tvAudioOnlyFocusRequester = remember { FocusRequester() }
-            val tvMenuFocusRequester = remember { FocusRequester() }
+    val isTvDevice = rememberIsTvDevice()
+    val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val overscrollState = rememberRubberBandOverscrollState()
+    val drawerController = rememberRightDrawerController()
+    val backdropLayer = rememberGraphicsLayer()
+    val playFocusRequester = remember { FocusRequester() }
+    val tvAudioOnlyFocusRequester = remember { FocusRequester() }
+    val tvMenuFocusRequester = remember { FocusRequester() }
 
-            var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-            var topSectionHeightPx by remember { mutableFloatStateOf(0f) }
-            // 10.dp outer Column top padding + 12.dp inside the 16.dp gap = fades cleanly just before TimerCard
-            val extraBelowCardPx = with(density) { 22.dp.toPx() }
-            var dockHeightPx by remember { mutableIntStateOf(0) }
-            val dockHeightDp = with(density) { dockHeightPx.toDp() }
-            val navBottomFallback = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var topSectionHeightPx by remember { mutableFloatStateOf(0f) }
+    // 10.dp outer Column top padding + 12.dp inside the 16.dp gap = fades cleanly just before TimerCard
+    val extraBelowCardPx = with(density) { 22.dp.toPx() }
+    var dockHeightPx by remember { mutableIntStateOf(0) }
+    val dockHeightDp = with(density) { dockHeightPx.toDp() }
+    val navBottomFallback = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-            var isVolumeTouchActive by remember { mutableStateOf(false) }
-            var isParametricGraphTouchActive by remember { mutableStateOf(false) }
-            val isExcludedHorizontalControl = isVolumeTouchActive || isParametricGraphTouchActive
-            var isAudioOnlyActive by rememberSaveable { mutableStateOf(false) }
-            var wasAudioOnlyActive by remember { mutableStateOf(false) }
+    var isVolumeTouchActive by remember { mutableStateOf(false) }
+    var isParametricGraphTouchActive by remember { mutableStateOf(false) }
+    val isExcludedHorizontalControl = isVolumeTouchActive || isParametricGraphTouchActive
+    var isAudioOnlyActive by rememberSaveable { mutableStateOf(false) }
+    var wasAudioOnlyActive by remember { mutableStateOf(false) }
 
-            LaunchedEffect(isTvDevice) {
-                if (isTvDevice) {
-                    runCatching { playFocusRequester.requestFocus() }
+    LaunchedEffect(isTvDevice) {
+        if (isTvDevice) {
+            runCatching { playFocusRequester.requestFocus() }
+        }
+    }
+
+    val isUpdateDialogVisible = when (updateState) {
+        is UpdateUiState.Available -> updateState.showPrompt
+        is UpdateUiState.Downloading -> true
+        is UpdateUiState.ReadyToInstall -> updateState.showPrompt
+        is UpdateUiState.Unconfigured -> updateState.showPrompt
+        is UpdateUiState.Error -> updateState.showPrompt
+        else -> false
+    }
+    LaunchedEffect(isUpdateDialogVisible) {
+        if (isUpdateDialogVisible && drawerController.openFraction > 0.02f) {
+            drawerController.close()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    rootOriginInRoot = coords.positionInRoot()
                 }
-            }
-
-            val isUpdateDialogVisible = when (updateState) {
-                is UpdateUiState.Available -> updateState.showPrompt
-                is UpdateUiState.Downloading -> true
-                is UpdateUiState.ReadyToInstall -> updateState.showPrompt
-                is UpdateUiState.Unconfigured -> updateState.showPrompt
-                is UpdateUiState.Error -> updateState.showPrompt
-                else -> false
-            }
-            LaunchedEffect(isUpdateDialogVisible) {
-                if (isUpdateDialogVisible && drawerController.openFraction > 0.02f) {
-                    drawerController.close()
-                }
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onGloballyPositioned { coords ->
-                        rootOriginInRoot = coords.positionInRoot()
-                    }
-                    .onPreviewKeyEvent { keyEvent ->
-                        if (!isAudioOnlyActive &&
-                            keyEvent.type == KeyEventType.KeyDown &&
-                            keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU
-                        ) {
-                            if (drawerController.openFraction > 0.02f) {
-                                drawerController.close()
-                            } else {
-                                drawerController.open()
-                            }
-                            true
+                .onPreviewKeyEvent { keyEvent ->
+                    if (!showUserGuide &&
+                        !isAudioOnlyActive &&
+                        keyEvent.type == KeyEventType.KeyDown &&
+                        keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU
+                    ) {
+                        if (drawerController.openFraction > 0.02f) {
+                            drawerController.close()
                         } else {
-                            false
+                            drawerController.open()
                         }
-                    }
-                    .then(
-                        if (!isTvDevice) {
-                            Modifier.rightDrawerSwipeTarget(
-                                controller = drawerController,
-                                isExcludedControlActive = isExcludedHorizontalControl
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                val isLandscape = maxWidth > maxHeight
-                val isTvLandscape = isTvDevice && maxWidth >= 700.dp
-
-                LaunchedEffect(isAudioOnlyActive, isTvLandscape) {
-                    if (isAudioOnlyActive) {
-                        wasAudioOnlyActive = true
-                    } else if (wasAudioOnlyActive) {
-                        wasAudioOnlyActive = false
-                        if (isTvDevice) {
-                            val target = if (isTvLandscape) tvAudioOnlyFocusRequester else playFocusRequester
-                            runCatching { target.requestFocus() }
-                        }
+                        true
+                    } else {
+                        false
                     }
                 }
+                .then(
+                    if (!isTvDevice && !showUserGuide) {
+                        Modifier.rightDrawerSwipeTarget(
+                            controller = drawerController,
+                            isExcludedControlActive = isExcludedHorizontalControl
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            val isLandscape = maxWidth > maxHeight
+            val isTvLandscape = isTvDevice && maxWidth >= 700.dp
+
+            LaunchedEffect(showUserGuide, isTvDevice, isTvLandscape) {
+                if (showUserGuide) {
+                    wasUserGuideOpen = true
+                } else if (wasUserGuideOpen) {
+                    wasUserGuideOpen = false
+                    if (isTvDevice) {
+                        val target = if (isTvLandscape) tvMenuFocusRequester else playFocusRequester
+                        runCatching { target.requestFocus() }
+                    }
+                }
+            }
+
+            LaunchedEffect(isAudioOnlyActive, isTvLandscape) {
+                if (isAudioOnlyActive) {
+                    wasAudioOnlyActive = true
+                } else if (wasAudioOnlyActive) {
+                    wasAudioOnlyActive = false
+                    if (isTvDevice) {
+                        val target = if (isTvLandscape) tvAudioOnlyFocusRequester else playFocusRequester
+                        runCatching { target.requestFocus() }
+                    }
+                }
+            }
 
                 // Layer 1 (Recorded): Atmospheric backdrop + Scroll-locked Ambient Halo + Cards
                 Box(
@@ -586,7 +581,17 @@ fun LuminaNoiseScreen(
                     isPlaying = uiState.isPlaying,
                     onExit = { isAudioOnlyActive = false }
                 )
-            }
+        }
+
+        AnimatedVisibility(
+            visible = showUserGuide,
+            enter = slideInHorizontally(animationSpec = tween(240)) { it / 5 } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(animationSpec = tween(220)) { it / 4 } + fadeOut(tween(180)),
+            label = "user_guide_overlay"
+        ) {
+            UserGuideScreen(
+                onBack = { showUserGuide = false }
+            )
         }
     }
 }
