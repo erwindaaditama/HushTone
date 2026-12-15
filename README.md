@@ -79,7 +79,7 @@ app/src/main/java/com/hushtone/app/
 │   ├── components/  # Modular cards, Liquid Glass surfaces, PEQ/GEQ, drawer & update dialog
 │   └── theme/       # Color tokens, typography, TV focus helpers & blur layers
 ├── update/          # GitHub Releases API client, JsonReader parser & APK download/installer
-├── LuminaNoiseApplication.kt
+├── HushToneApplication.kt
 └── MainActivity.kt
 ```
 

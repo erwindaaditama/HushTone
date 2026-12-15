@@ -1,9 +1,7 @@
 package com.hushtone.app.ui.theme
 
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.RuntimeShader
-import android.graphics.Shader
 import android.os.Build
+import androidx.annotation.DoNotInline
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -32,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -106,27 +105,36 @@ half4 main(float2 fragCoord) {
 """
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun buildLiquidGlassRenderEffect(
-    shader: RuntimeShader,
-    size: IntSize,
-    blurPx: Float,
-    cornerRadiusPx: Float,
-    refractionPx: Float,
-    isDark: Boolean
-): AndroidRenderEffect? {
-    if (size.width <= 1 || size.height <= 1) return null
-    shader.setFloatUniform("uSize", size.width.toFloat(), size.height.toFloat())
-    shader.setFloatUniform("uCornerRadius", cornerRadiusPx.coerceAtLeast(0f))
-    shader.setFloatUniform("uRefractionStrength", refractionPx.coerceAtLeast(0f))
-    shader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+private object LiquidGlassShaderApi33 {
+    private var cachedShader: android.graphics.RuntimeShader? = null
 
-    val blurEffect = AndroidRenderEffect.createBlurEffect(
-        blurPx.coerceAtLeast(1f),
-        blurPx.coerceAtLeast(1f),
-        Shader.TileMode.CLAMP
-    )
-    val lensEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
-    return AndroidRenderEffect.createChainEffect(lensEffect, blurEffect)
+    @DoNotInline
+    fun buildRenderEffect(
+        shaderScript: String,
+        size: IntSize,
+        blurPx: Float,
+        cornerRadiusPx: Float,
+        refractionPx: Float,
+        isDark: Boolean
+    ): ComposeRenderEffect? {
+        if (size.width <= 1 || size.height <= 1) return null
+        val shader = cachedShader ?: android.graphics.RuntimeShader(shaderScript).also {
+            cachedShader = it
+        }
+        shader.setFloatUniform("uSize", size.width.toFloat(), size.height.toFloat())
+        shader.setFloatUniform("uCornerRadius", cornerRadiusPx.coerceAtLeast(0f))
+        shader.setFloatUniform("uRefractionStrength", refractionPx.coerceAtLeast(0f))
+        shader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+
+        val blurEffect = android.graphics.RenderEffect.createBlurEffect(
+            blurPx.coerceAtLeast(1f),
+            blurPx.coerceAtLeast(1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        val lensEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
+        val chain = android.graphics.RenderEffect.createChainEffect(lensEffect, blurEffect)
+        return chain.asComposeRenderEffect()
+    }
 }
 
 /**
@@ -340,24 +348,20 @@ fun LiquidGlassBlurredSurface(
 
     val blurBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropLayer else null
     val canRealBlur = blurBackdrop != null
-    val canAgslLens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && blurBackdrop != null
-
-    val lensShader = remember(canAgslLens) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            RuntimeShader(LIQUID_GLASS_LENS_AGSL)
-        } else {
-            null
-        }
-    }
 
     val blurPx = with(density) { blurRadius.toPx() }
     val cornerRadiusPx = with(density) { cornerRadiusHint.toPx() }
     val refractionPx = with(density) { refractionStrength.toPx() }
 
-    val glassFill = surfaceFillOverride ?: if (canRealBlur) {
-        lerp(Color(0x8A101012), Color(0x66FFFFFF), glass.lightProgress)
+    val glassFill = if (canRealBlur) {
+        surfaceFillOverride ?: lerp(Color(0x8A101012), Color(0x66FFFFFF), glass.lightProgress)
     } else {
-        glass.glassSurfaceElevated
+        // Android 7–11 (API 24–30): 100% solid opaque surface to prevent messy background bleed-through
+        if (surfaceFillOverride != null) {
+            surfaceFillOverride.copy(alpha = 1f)
+        } else {
+            lerp(DarkContentSurfaceElevated, LightContentSurfaceElevated, glass.lightProgress)
+        }
     }
     val highlightTop = highlightTopOverride ?: glass.glassHighlightTop
     val highlightBottom = highlightBottomOverride ?: glass.glassHighlightBottom
@@ -378,26 +382,25 @@ fun LiquidGlassBlurredSurface(
             .clip(shape)
     ) {
         if (blurBackdrop != null) {
-            val agslRenderEffect = remember(
-                lensShader,
-                surfaceSize,
-                blurPx,
-                cornerRadiusPx,
-                refractionPx,
-                glass.isDark
-            ) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lensShader != null) {
-                    buildLiquidGlassRenderEffect(
-                        shader = lensShader,
+            val agslRenderEffect: ComposeRenderEffect? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                remember(
+                    surfaceSize,
+                    blurPx,
+                    cornerRadiusPx,
+                    refractionPx,
+                    glass.isDark
+                ) {
+                    LiquidGlassShaderApi33.buildRenderEffect(
+                        shaderScript = LIQUID_GLASS_LENS_AGSL,
                         size = surfaceSize,
                         blurPx = blurPx,
                         cornerRadiusPx = cornerRadiusPx,
                         refractionPx = refractionPx,
                         isDark = glass.isDark
-                    )?.asComposeRenderEffect()
-                } else {
-                    null
+                    )
                 }
+            } else {
+                null
             }
 
             val backdropModifier = if (agslRenderEffect != null) {
@@ -438,11 +441,8 @@ fun LiquidGlassBlurredSurface(
                 .border(width = 1.dp, brush = specularRimBrush, shape = shape)
         )
 
-        Box(modifier = Modifier.fillMaxSizeIfNeeded()) {
+        Box {
             content()
         }
     }
 }
-
-@Composable
-private fun Modifier.fillMaxSizeIfNeeded(): Modifier = this

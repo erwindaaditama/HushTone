@@ -21,9 +21,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hushtone.app.model.ThemePreference
-import com.hushtone.app.ui.LuminaNoiseScreen
+import com.hushtone.app.ui.HushToneScreen
 import com.hushtone.app.ui.MainViewModel
-import com.hushtone.app.ui.theme.LuminaNoiseTheme
+import com.hushtone.app.ui.theme.HushToneTheme
 
 class MainActivity : ComponentActivity() {
     private val mainViewModel: MainViewModel by viewModels()
@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val coordinator = (application as LuminaNoiseApplication).coordinator
+        val coordinator = (application as HushToneApplication).coordinator
         return when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 coordinator.togglePlayback()
@@ -96,8 +96,8 @@ class MainActivity : ComponentActivity() {
                 viewModel.setNotificationsEnabled(granted)
             }
 
-            LuminaNoiseTheme(themePreference = uiState.themePreference) {
-                LuminaNoiseScreen(
+            HushToneTheme(themePreference = uiState.themePreference) {
+                HushToneScreen(
                     uiState = uiState,
                     dspEngine = viewModel.dspEngine,
                     onTogglePlayStop = {

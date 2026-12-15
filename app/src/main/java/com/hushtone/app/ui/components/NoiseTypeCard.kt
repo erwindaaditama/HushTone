@@ -56,7 +56,6 @@ import com.hushtone.app.ui.theme.tvFocusAppearance
 @Composable
 fun NoiseTypeCard(
     selectedNoise: NoiseType,
-    isPlaying: Boolean,
     onSelectNoise: (NoiseType) -> Unit,
     modifier: Modifier = Modifier
 ) {

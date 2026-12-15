@@ -268,9 +268,10 @@ fun Modifier.tvFocusAppearance(
 
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
 
-    fun publishToHostIfActive() {
+    fun publishToHostIfActive(focused: Boolean = isFocused) {
         val host = focusHost ?: return
-        if (isFocusActive && showRing && hasLayout && layoutWidthPx > 1f && layoutHeightPx > 1f) {
+        val focusActive = focused && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+        if (focusActive && showRing && hasLayout && layoutWidthPx > 1f && layoutHeightPx > 1f) {
             val scaledW = layoutWidthPx * focusedScale
             val scaledH = layoutHeightPx * focusedScale
             val scaledLeft = layoutLeftPx - (scaledW - layoutWidthPx) * 0.5f
@@ -327,29 +328,7 @@ fun Modifier.tvFocusAppearance(
     this
         .onFocusChanged { state ->
             isFocused = state.isFocused
-            if (focusHost != null) {
-                if (state.isFocused && showRing && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)) {
-                    if (hasLayout && layoutWidthPx > 1f && layoutHeightPx > 1f) {
-                        val scaledW = layoutWidthPx * focusedScale
-                        val scaledH = layoutHeightPx * focusedScale
-                        val scaledLeft = layoutLeftPx - (scaledW - layoutWidthPx) * 0.5f
-                        val scaledTop = layoutTopPx - (scaledH - layoutHeightPx) * 0.5f
-                        focusHost.updateTarget(
-                            TvFocusTarget(
-                                key = focusKey,
-                                leftInRootPx = scaledLeft,
-                                topInRootPx = scaledTop,
-                                widthPx = scaledW,
-                                heightPx = scaledH,
-                                cornerRadiusPx = cornerRadiusPx * focusedScale,
-                                ringColorOverride = ringColorOverride
-                            )
-                        )
-                    }
-                } else {
-                    focusHost.clearTarget(focusKey)
-                }
-            }
+            publishToHostIfActive(focused = state.isFocused)
         }
         .onGloballyPositioned { coords ->
             if (!coords.isAttached) return@onGloballyPositioned

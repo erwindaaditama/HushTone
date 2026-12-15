@@ -1,5 +1,6 @@
 package com.hushtone.app.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,7 +105,11 @@ fun UserGuideScreen(
     val overscrollState = rememberRubberBandOverscrollState()
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
-    val backdropLayer = rememberGraphicsLayer()
+    val backdropLayer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        rememberGraphicsLayer()
+    } else {
+        null
+    }
     val backFocusRequester = remember { FocusRequester() }
     val pageFocusRequester = remember { FocusRequester() }
     var isPageFocused by remember { mutableStateOf(false) }
@@ -216,12 +221,18 @@ fun UserGuideScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .drawWithContent {
-                    backdropLayer.record {
-                        this@drawWithContent.drawContent()
+                .then(
+                    if (backdropLayer != null) {
+                        Modifier.drawWithContent {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        }
+                    } else {
+                        Modifier
                     }
-                    drawLayer(backdropLayer)
-                },
+                ),
             contentAlignment = Alignment.TopCenter
         ) {
             LiquidGlassBackdrop()

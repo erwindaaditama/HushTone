@@ -200,21 +200,25 @@ internal class GitHubReleaseFetcher(private val apiClient: OkHttpClient) {
 
 internal class GitHubUpdateRepository(private val appContext: Context) {
 
-    private val apiClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val apiClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
-    private val downloadClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val downloadClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
-    private val releaseFetcher = GitHubReleaseFetcher(apiClient)
+    private val releaseFetcher by lazy { GitHubReleaseFetcher(apiClient) }
 
     fun isConfigured(): Boolean = parseOwnerRepo(BuildConfig.GITHUB_REPO) != null
 

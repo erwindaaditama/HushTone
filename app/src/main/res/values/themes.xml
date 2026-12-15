@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LuminaNoise" parent="android:Theme.DeviceDefault.NoActionBar">
+    <style name="Theme.HushTone" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorPrimary">#000000</item>
         <item name="android:windowBackground">#000000</item>
         <item name="android:windowAllowReturnTransitionOverlap">true</item>
         <item name="android:windowAllowEnterTransitionOverlap">true</item>
     </style>
 
-    <style name="Theme.LuminaNoise.Starting" parent="Theme.SplashScreen">
+    <style name="Theme.HushTone.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#000000</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <item name="postSplashScreenTheme">@style/Theme.LuminaNoise</item>
+        <item name="postSplashScreenTheme">@style/Theme.HushTone</item>
     </style>
 </resources>

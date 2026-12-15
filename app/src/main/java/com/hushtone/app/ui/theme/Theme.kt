@@ -24,9 +24,6 @@ data class LiquidGlassPalette(
     val bgTop: Color,
     val bgMid: Color,
     val bgBottom: Color,
-    val orbIce: Color,
-    val orbIndigo: Color,
-    val orbCyan: Color,
     val contentSurface: Color,
     val contentSurfaceElevated: Color,
     val contentInnerWell: Color,
@@ -34,7 +31,6 @@ data class LiquidGlassPalette(
     val contentBorderActive: Color,
     val glassSurface: Color,
     val glassSurfaceElevated: Color,
-    val glassInnerCard: Color,
     val glassHighlightTop: Color,
     val glassHighlightBottom: Color,
     val glassBorder: Color,
@@ -57,9 +53,6 @@ private val DarkLiquidGlassPalette = LiquidGlassPalette(
     bgTop = DarkBgTop,
     bgMid = DarkBgMid,
     bgBottom = DarkBgBottom,
-    orbIce = DarkOrbIce,
-    orbIndigo = DarkOrbIndigo,
-    orbCyan = DarkOrbCyan,
     contentSurface = DarkContentSurface,
     contentSurfaceElevated = DarkContentSurfaceElevated,
     contentInnerWell = DarkContentInnerWell,
@@ -67,7 +60,6 @@ private val DarkLiquidGlassPalette = LiquidGlassPalette(
     contentBorderActive = DarkContentBorderActive,
     glassSurface = DarkGlassSurface,
     glassSurfaceElevated = DarkGlassSurfaceElevated,
-    glassInnerCard = DarkGlassInnerCard,
     glassHighlightTop = DarkGlassHighlightTop,
     glassHighlightBottom = DarkGlassHighlightBottom,
     glassBorder = DarkGlassBorder,
@@ -90,9 +82,6 @@ private val LightLiquidGlassPalette = LiquidGlassPalette(
     bgTop = LightBgTop,
     bgMid = LightBgMid,
     bgBottom = LightBgBottom,
-    orbIce = LightOrbIce,
-    orbIndigo = LightOrbIndigo,
-    orbCyan = LightOrbCyan,
     contentSurface = LightContentSurface,
     contentSurfaceElevated = LightContentSurfaceElevated,
     contentInnerWell = LightContentInnerWell,
@@ -100,7 +89,6 @@ private val LightLiquidGlassPalette = LiquidGlassPalette(
     contentBorderActive = LightContentBorderActive,
     glassSurface = LightGlassSurface,
     glassSurfaceElevated = LightGlassSurfaceElevated,
-    glassInnerCard = LightGlassInnerCard,
     glassHighlightTop = LightGlassHighlightTop,
     glassHighlightBottom = LightGlassHighlightBottom,
     glassBorder = LightGlassBorder,
@@ -161,9 +149,6 @@ private fun lerpPalette(
         bgTop = lerp(dark.bgTop, light.bgTop, t),
         bgMid = lerp(dark.bgMid, light.bgMid, t),
         bgBottom = lerp(dark.bgBottom, light.bgBottom, t),
-        orbIce = lerp(dark.orbIce, light.orbIce, t),
-        orbIndigo = lerp(dark.orbIndigo, light.orbIndigo, t),
-        orbCyan = lerp(dark.orbCyan, light.orbCyan, t),
         contentSurface = lerp(dark.contentSurface, light.contentSurface, t),
         contentSurfaceElevated = lerp(dark.contentSurfaceElevated, light.contentSurfaceElevated, t),
         contentInnerWell = lerp(dark.contentInnerWell, light.contentInnerWell, t),
@@ -171,7 +156,6 @@ private fun lerpPalette(
         contentBorderActive = lerp(dark.contentBorderActive, light.contentBorderActive, t),
         glassSurface = lerp(dark.glassSurface, light.glassSurface, t),
         glassSurfaceElevated = lerp(dark.glassSurfaceElevated, light.glassSurfaceElevated, t),
-        glassInnerCard = lerp(dark.glassInnerCard, light.glassInnerCard, t),
         glassHighlightTop = lerp(dark.glassHighlightTop, light.glassHighlightTop, t),
         glassHighlightBottom = lerp(dark.glassHighlightBottom, light.glassHighlightBottom, t),
         glassBorder = lerp(dark.glassBorder, light.glassBorder, t),
@@ -213,7 +197,7 @@ private fun lerpColorScheme(
 }
 
 @Composable
-fun LuminaNoiseTheme(
+fun HushToneTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,
     content: @Composable () -> Unit
 ) {
@@ -236,7 +220,7 @@ fun LuminaNoiseTheme(
     CompositionLocalProvider(LocalLiquidGlass provides glassPalette) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = LuminaTypography,
+            typography = HushToneTypography,
             content = content
         )
     }

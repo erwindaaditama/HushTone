@@ -26,7 +26,7 @@ val MonoNumericStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
-val LuminaTypography = Typography(
+val HushToneTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaSansFamily,
         fontWeight = FontWeight.Bold,

@@ -1,21 +1,45 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep entry points declared in AndroidManifest.xml and ViewModels created via reflection
+-keep class com.hushtone.app.HushToneApplication { *; }
+-keep class com.hushtone.app.MainActivity { *; }
+-keep class com.hushtone.app.audio.NoisePlaybackService { *; }
+-keep class com.hushtone.app.audio.NoisePlaybackReceiver { *; }
+-keep class com.hushtone.app.BuildConfig { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(android.app.Application);
+    <init>(android.app.Application, ...);
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep app models and enums used by DataStore, Compose state, and updater
+-keep class com.hushtone.app.model.** { *; }
+-keep class com.hushtone.app.update.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep SplashScreen theme/impl reflection hooks on older Android versions
+-keep class androidx.core.splashscreen.** { *; }
+
+# Keep DataStore & Protobuf Lite internals
+-keep class androidx.datastore.** { *; }
+-keep class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite { *; }
+
+# Keep Kotlin coroutines ServiceLoader & metadata
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** { volatile <fields>; }
+-dontwarn kotlinx.coroutines.debug.**
+
+# Keep OkHttp / Okio / Moshi cleanly without breaking release shrinking
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
+-dontwarn kotlin.reflect.**
+# Suppress warnings for optional newer Android graphics APIs
+-dontwarn android.graphics.RuntimeShader
+-dontwarn android.graphics.RenderEffect
+
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,SourceFile,LineNumberTable

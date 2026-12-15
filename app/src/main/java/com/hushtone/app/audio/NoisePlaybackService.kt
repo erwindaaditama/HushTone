@@ -18,7 +18,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.hushtone.app.LuminaNoiseApplication
+import com.hushtone.app.HushToneApplication
 import com.hushtone.app.MainActivity
 import com.hushtone.app.R
 import com.hushtone.app.model.NoiseType
@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 class NoisePlaybackService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "lumina_noise_playback_channel"
+        const val CHANNEL_ID = "hushtone_playback_channel"
         const val NOTIFICATION_ID = 1001
 
         const val ACTION_START = "com.hushtone.app.audio.ACTION_START"
@@ -81,7 +81,7 @@ class NoisePlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        coordinator = (application as LuminaNoiseApplication).coordinator
+        coordinator = (application as HushToneApplication).coordinator
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
@@ -238,19 +238,24 @@ class NoisePlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopPendingIntent = PendingIntent.getService(
+        val stopPendingIntent = PendingIntent.getBroadcast(
             this,
             1,
-            Intent(this, NoisePlaybackService::class.java).apply { action = ACTION_STOP },
+            Intent(this, NoisePlaybackReceiver::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_hushtone)
-            .setContentTitle("${noiseType.title} - swipe to stop")
+            .setContentTitle("${noiseType.title} • Playing")
             .setContentIntent(openAppIntent)
+            .addAction(
+                R.drawable.ic_stat_hushtone,
+                getString(R.string.notif_action_stop),
+                stopPendingIntent
+            )
             .setDeleteIntent(stopPendingIntent)
-            .setOngoing(false)
+            .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -331,7 +336,7 @@ class NoisePlaybackService : Service() {
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LuminaNoise::AudioDspWakeLock").apply {
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HushTone::AudioDspWakeLock").apply {
             setReferenceCounted(false)
             acquire(12 * 60 * 60 * 1000L)
         }

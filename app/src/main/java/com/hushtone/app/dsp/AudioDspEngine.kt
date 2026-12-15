@@ -175,7 +175,7 @@ class AudioDspEngine {
             }
             resetFiltersState()
             isLoopRunning = true
-            audioThread = Thread(::runAudioLoop, "LuminaNoise-DSP-Thread").apply {
+            audioThread = Thread(::runAudioLoop, "HushTone-DSP-Thread").apply {
                 priority = Thread.MAX_PRIORITY
                 start()
             }

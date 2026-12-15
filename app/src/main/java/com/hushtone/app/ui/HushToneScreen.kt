@@ -1,5 +1,6 @@
 package com.hushtone.app.ui
 
+import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -106,7 +107,7 @@ import com.hushtone.app.update.UpdateUiState
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LuminaNoiseScreen(
+fun HushToneScreen(
     uiState: AudioUiState,
     dspEngine: AudioDspEngine,
     onTogglePlayStop: () -> Unit,
@@ -145,7 +146,11 @@ fun LuminaNoiseScreen(
     val scrollState = rememberScrollState()
     val overscrollState = rememberRubberBandOverscrollState()
     val drawerController = rememberRightDrawerController()
-    val backdropLayer = rememberGraphicsLayer()
+    val backdropLayer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        rememberGraphicsLayer()
+    } else {
+        null
+    }
     val playFocusRequester = remember { FocusRequester() }
     val tvAudioOnlyFocusRequester = remember { FocusRequester() }
     val tvMenuFocusRequester = remember { FocusRequester() }
@@ -259,12 +264,18 @@ fun LuminaNoiseScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawWithContent {
-                            backdropLayer.record {
-                                this@drawWithContent.drawContent()
+                        .then(
+                            if (backdropLayer != null) {
+                                Modifier.drawWithContent {
+                                    backdropLayer.record {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawLayer(backdropLayer)
+                                }
+                            } else {
+                                Modifier
                             }
-                            drawLayer(backdropLayer)
-                        },
+                        ),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     LiquidGlassBackdrop()
@@ -425,7 +436,6 @@ fun LuminaNoiseScreen(
                                 ) {
                                     NoiseTypeCard(
                                         selectedNoise = uiState.noiseType,
-                                        isPlaying = uiState.isPlaying,
                                         onSelectNoise = onSelectNoiseType
                                     )
 
@@ -502,7 +512,6 @@ fun LuminaNoiseScreen(
                                     Spacer(modifier = Modifier.height(8.dp))
                                     NoiseTypeCard(
                                         selectedNoise = uiState.noiseType,
-                                        isPlaying = uiState.isPlaying,
                                         onSelectNoise = onSelectNoiseType
                                     )
                                 }

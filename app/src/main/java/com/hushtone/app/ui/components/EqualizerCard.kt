@@ -928,6 +928,20 @@ private fun PureGraphParametricPanel(
             }
         }
 
+        val curveSampleFreqs = remember {
+            FloatArray(PEQ_CURVE_STEPS + 1) { i ->
+                val frac = i / PEQ_CURVE_STEPS.toFloat()
+                exp(minLog + frac * (maxLog - minLog)).toFloat()
+            }
+        }
+        val curveSampleDb = remember(eqSettings, dspEngine) {
+            FloatArray(PEQ_CURVE_STEPS + 1) { i ->
+                dspEngine.computeCombinedResponseDb(curveSampleFreqs[i].toDouble(), eqSettings).toFloat()
+            }
+        }
+        val curvePath = remember { Path() }
+        val fillPath = remember { Path() }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1106,7 +1120,7 @@ private fun PureGraphParametricPanel(
                 val midY = h / 2f
 
                 // Horizontal dB Grid Lines (+12, +6, 0, -6, -12)
-                listOf(-12f, -6f, 0f, 6f, 12f).forEach { dbLine ->
+                for (dbLine in PEQ_DB_GRID_LINES) {
                     val y = dbToY(dbLine, h)
                     drawLine(
                         color = if (dbLine == 0f) glass.glassBorder.copy(alpha = 0.85f)
@@ -1118,7 +1132,7 @@ private fun PureGraphParametricPanel(
                 }
 
                 // Vertical Log Frequency Grid Lines (100 Hz, 1 kHz, 10 kHz)
-                listOf(100f to "100", 1000f to "1k", 10000f to "10k").forEach { (hz, label) ->
+                for ((hz, label) in PEQ_FREQ_GRID_LINES) {
                     val x = freqToX(hz, w)
                     drawLine(
                         color = glass.glassBorder.copy(alpha = 0.4f),
@@ -1135,21 +1149,17 @@ private fun PureGraphParametricPanel(
                     )
                 }
 
-                // Combined Frequency Response Curve
-                val steps = 84
-                val curvePath = Path()
-                val fillPath = Path()
+                // Combined Frequency Response Curve (reusing Paths & cached response samples)
+                curvePath.reset()
+                fillPath.reset()
 
-                for (i in 0..steps) {
-                    val frac = i / steps.toFloat()
-                    val freq = exp(minLog + frac * (maxLog - minLog))
-                    val db = dspEngine.computeCombinedResponseDb(freq, eqSettings).toFloat()
+                for (i in 0..PEQ_CURVE_STEPS) {
                     val x = when (i) {
                         0 -> 0f
-                        steps -> w
-                        else -> freqToX(freq.toFloat(), w)
+                        PEQ_CURVE_STEPS -> w
+                        else -> freqToX(curveSampleFreqs[i], w)
                     }
-                    val y = dbToY(db, h)
+                    val y = dbToY(curveSampleDb[i], h)
                     if (i == 0) {
                         curvePath.moveTo(x, y)
                         fillPath.moveTo(x, midY)
@@ -1265,6 +1275,10 @@ private fun PureGraphParametricPanel(
         }
     }
 }
+
+private const val PEQ_CURVE_STEPS = 84
+private val PEQ_DB_GRID_LINES = floatArrayOf(-12f, -6f, 0f, 6f, 12f)
+private val PEQ_FREQ_GRID_LINES = listOf(100f to "100", 1000f to "1k", 10000f to "10k")
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFreqLabel(
     textMeasurer: TextMeasurer,

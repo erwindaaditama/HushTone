@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.hushtone.app.LuminaNoiseApplication
+import com.hushtone.app.HushToneApplication
 import com.hushtone.app.dsp.AudioDspEngine
 import com.hushtone.app.model.AudioUiState
 import com.hushtone.app.model.EqualizerMode
@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val app = application as LuminaNoiseApplication
+    private val app = application as HushToneApplication
     private val repository = app.settingsRepository
     private val coordinator = app.coordinator
     private val updateRepository = app.updateRepository
@@ -91,15 +91,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            val saved = repository.settingsFlow.first()
-            _themePreference.value = saved.themePreference
-            _ambientEnabled.value = saved.ambientEnabled
-            coordinator.applyInitialSettings(
-                noiseType = saved.noiseType,
-                masterVolume = saved.masterVolume,
-                notificationsEnabled = saved.notificationsEnabled,
-                equalizer = saved.equalizer
-            )
+            runCatching { repository.settingsFlow.first() }.getOrNull()?.let { saved ->
+                _themePreference.value = saved.themePreference
+                _ambientEnabled.value = saved.ambientEnabled
+                coordinator.applyInitialSettings(
+                    noiseType = saved.noiseType,
+                    masterVolume = saved.masterVolume,
+                    notificationsEnabled = saved.notificationsEnabled,
+                    equalizer = saved.equalizer
+                )
+            }
         }
         checkForUpdates(isManual = false)
     }

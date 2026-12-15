@@ -2,9 +2,11 @@ package com.hushtone.app.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -20,10 +22,15 @@ import com.hushtone.app.model.PersistedAppSettings
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.model.defaultParametricBands
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
-private val Context.luminaDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "lumina_noise_preferences"
+private val Context.hushToneDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "hushtone_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler(
+        produceNewData = { emptyPreferences() }
+    )
 )
 
 class SettingsRepository(private val context: Context) {
@@ -47,7 +54,15 @@ class SettingsRepository(private val context: Context) {
         val SELECTED_PARAM_BAND = intPreferencesKey("selected_param_band")
     }
 
-    val settingsFlow: Flow<PersistedAppSettings> = context.luminaDataStore.data.map { prefs ->
+    val settingsFlow: Flow<PersistedAppSettings> = context.hushToneDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
         val noiseType = prefs[Keys.NOISE_TYPE]?.let { name ->
             NoiseType.entries.firstOrNull { it.name == name }
         } ?: NoiseType.PINK
@@ -103,27 +118,27 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun saveNoiseType(noiseType: NoiseType) {
-        context.luminaDataStore.edit { it[Keys.NOISE_TYPE] = noiseType.name }
+        context.hushToneDataStore.edit { it[Keys.NOISE_TYPE] = noiseType.name }
     }
 
     suspend fun saveMasterVolume(volume: Float) {
-        context.luminaDataStore.edit { it[Keys.MASTER_VOLUME] = volume.coerceIn(0f, 1f) }
+        context.hushToneDataStore.edit { it[Keys.MASTER_VOLUME] = volume.coerceIn(0f, 1f) }
     }
 
     suspend fun saveThemePreference(theme: ThemePreference) {
-        context.luminaDataStore.edit { it[Keys.THEME_PREFERENCE] = theme.name }
+        context.hushToneDataStore.edit { it[Keys.THEME_PREFERENCE] = theme.name }
     }
 
     suspend fun saveNotificationsEnabled(enabled: Boolean) {
-        context.luminaDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+        context.hushToneDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
     }
 
     suspend fun saveAmbientEnabled(enabled: Boolean) {
-        context.luminaDataStore.edit { it[Keys.AMBIENT_ENABLED] = enabled }
+        context.hushToneDataStore.edit { it[Keys.AMBIENT_ENABLED] = enabled }
     }
 
     suspend fun saveEqualizerSettings(eq: EqualizerSettings) {
-        context.luminaDataStore.edit { prefs ->
+        context.hushToneDataStore.edit { prefs ->
             prefs[Keys.EQ_ENABLED] = eq.isEnabled
             prefs[Keys.EQ_MODE] = eq.mode.name
             prefs[Keys.GRAPHIC_BANDS] = eq.graphicBandsDb.joinToString(",")

@@ -6,9 +6,6 @@ import androidx.compose.ui.graphics.Color
 val DarkBgTop = Color(0xFF000000)
 val DarkBgMid = Color(0xFF000000)
 val DarkBgBottom = Color(0xFF000000)
-val DarkOrbIce = Color(0x14FFFFFF)
-val DarkOrbIndigo = Color(0x10FFFFFF)
-val DarkOrbCyan = Color(0x0CFFFFFF)
 
 // Clean non-glass tonal surfaces for scrolling content layer
 val DarkContentSurface = Color(0xFF101012)
@@ -20,7 +17,6 @@ val DarkContentBorderActive = Color(0xCCFFFFFF)
 // Floating Liquid Glass tint & optical specular tokens
 val DarkGlassSurface = Color(0x9E101012)
 val DarkGlassSurfaceElevated = Color(0xBD161619)
-val DarkGlassInnerCard = DarkContentInnerWell
 val DarkGlassHighlightTop = Color(0x30FFFFFF)
 val DarkGlassHighlightBottom = Color(0x06FFFFFF)
 val DarkGlassBorder = Color(0x3BFFFFFF)
@@ -58,7 +54,6 @@ val LightContentBorderActive = Color(0xCC111113)
 // Floating Liquid Glass tint & optical specular tokens
 val LightGlassSurface = Color(0x66FFFFFF)
 val LightGlassSurfaceElevated = Color(0x7AF5F5F7)
-val LightGlassInnerCard = LightContentInnerWell
 val LightGlassHighlightTop = Color(0xC8FFFFFF)
 val LightGlassHighlightBottom = Color(0x1EFFFFFF)
 val LightGlassBorder = Color(0xA6FFFFFF)

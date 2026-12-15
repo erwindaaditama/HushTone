@@ -101,10 +101,7 @@ data class TimerState(
     val totalDurationMs: Long = 0L,
     val remainingMs: Long = 0L,
     val activePresetMs: Long? = null
-) {
-    val isRunning: Boolean
-        get() = isConfigured
-}
+)
 
 fun EqualizerSettings.hasGraphicChanges(): Boolean {
     return graphicBandsDb.any { kotlin.math.abs(it) >= 0.05f }

@@ -5,7 +5,7 @@ import com.hushtone.app.audio.PlaybackStateCoordinator
 import com.hushtone.app.data.SettingsRepository
 import com.hushtone.app.update.GitHubUpdateRepository
 
-class LuminaNoiseApplication : Application() {
+class HushToneApplication : Application() {
     lateinit var settingsRepository: SettingsRepository
         private set
 
