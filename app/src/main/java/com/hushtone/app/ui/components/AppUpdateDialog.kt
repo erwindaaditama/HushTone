@@ -1,5 +1,6 @@
 package com.hushtone.app.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -10,14 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,18 +40,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.hushtone.app.BuildConfig
 import com.hushtone.app.R
+import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
 import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.MonoNumericStyle
 import com.hushtone.app.ui.theme.TvFocusHostOverlay
@@ -64,6 +68,8 @@ import java.util.Locale
 @Composable
 fun AppUpdateDialog(
     updateState: UpdateUiState,
+    backdropLayer: GraphicsLayer?,
+    rootOriginInRoot: Offset,
     onConfirmUpdate: () -> Unit,
     onCancelDownload: () -> Unit,
     onDismissPrompt: () -> Unit,
@@ -86,37 +92,69 @@ fun AppUpdateDialog(
     val primaryFocusRequester = remember { FocusRequester() }
     val isDownloading = updateState is UpdateUiState.Downloading
 
+    BackHandler(enabled = true) {
+        if (!isDownloading) {
+            onDismissPrompt()
+        }
+    }
+
     LaunchedEffect(updateState::class, isTvDevice) {
         if (isTvDevice) {
             runCatching { primaryFocusRequester.requestFocus() }
         }
     }
 
-    Dialog(
-        onDismissRequest = {
-            if (!isDownloading) onDismissPrompt()
-        },
-        properties = DialogProperties(
-            dismissOnBackPress = !isDownloading,
-            dismissOnClickOutside = !isDownloading,
-            usePlatformDefaultWidth = false
-        )
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(26.dp)
+    val dialogFill = lerp(Color(0xC9141418), Color(0xB8DEDEE6), glass.lightProgress)
+    val dialogHighlightTop = lerp(Color(0x2EFFFFFF), Color(0x90FFFFFF), glass.lightProgress)
+    val dialogHighlightBottom = lerp(Color(0x06FFFFFF), Color(0x24FFFFFF), glass.lightProgress)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(glass.scrim)
+            .focusProperties { canFocus = false }
+            .clickable(
+                interactionSource = scrimInteraction,
+                indication = null
+            ) {
+                if (!isDownloading) onDismissPrompt()
+            },
+        contentAlignment = Alignment.Center
     ) {
-        val cardShape = RoundedCornerShape(26.dp)
-        TvFocusHostOverlay(isActive = true) {
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
+        LiquidGlassBlurredSurface(
+            backdropLayer = backdropLayer,
+            rootOriginInRoot = rootOriginInRoot,
+            shape = cardShape,
+            cornerRadiusHint = 26.dp,
+            refractionStrength = 10.dp,
+            blurRadius = 26.dp,
+            isHighlighted = true,
+            surfaceFillOverride = dialogFill,
+            highlightTopOverride = dialogHighlightTop,
+            highlightBottomOverride = dialogHighlightBottom,
+            modifier = Modifier
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(max = 430.dp)
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(glass.glassSurfaceElevated)
-                .border(1.dp, glass.glassBorderActive, cardShape)
-                .padding(22.dp)
-                .testTag("app_update_dialog"),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .clickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = {}
+                )
+                .testTag("app_update_dialog")
         ) {
-            when (updateState) {
+            TvFocusHostOverlay(isActive = true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    when (updateState) {
                 is UpdateUiState.Available -> {
                     val release = updateState.release
                     DialogHeaderRow(
@@ -447,7 +485,8 @@ fun AppUpdateDialog(
                 }
 
                 else -> Unit
-            }
+                    }
+                }
             }
         }
     }

@@ -8,13 +8,12 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -26,55 +25,65 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hushtone.app.model.TimerState
@@ -91,10 +100,11 @@ import com.hushtone.app.ui.theme.tvFocusAppearance
 private const val PRESET_15M_MS = 15L * 60_000L
 private const val PRESET_30M_MS = 30L * 60_000L
 private const val PRESET_1H_MS = 60L * 60_000L
+private const val MAX_CUSTOM_MINUTES = 720L
 
-private enum class CustomTimerUnit(val label: String, val maxValue: Int, val maxDigits: Int) {
-    MINUTES("Minutes", 720, 4),
-    HOURS("Hours", 12, 2)
+private enum class TimerInputColumn {
+    HOURS,
+    MINUTES
 }
 
 @Composable
@@ -106,28 +116,111 @@ fun TimerCard(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     var showCustomPanel by rememberSaveable { mutableStateOf(false) }
-    var customValueInput by rememberSaveable { mutableStateOf("") }
-    var selectedUnit by rememberSaveable { mutableStateOf(CustomTimerUnit.MINUTES) }
+    var hourInput by rememberSaveable { mutableStateOf("") }
+    var minuteInput by rememberSaveable { mutableStateOf("") }
+    var activeColumn by rememberSaveable { mutableStateOf(TimerInputColumn.MINUTES) }
+    var pendingFocusColumn by remember { mutableStateOf<TimerInputColumn?>(null) }
 
-    val parsedValue = customValueInput.toIntOrNull()
-    val isOverLimit = parsedValue != null && parsedValue > selectedUnit.maxValue
-    val canStartCustom = parsedValue != null && parsedValue in 1..selectedUnit.maxValue
+    var transitionHmsOverride by remember { mutableStateOf<String?>(null) }
+    var setTransitionToken by remember { mutableIntStateOf(0) }
+    var clearAnimHours by remember { mutableStateOf<String?>(null) }
+    var clearAnimMinutes by remember { mutableStateOf<String?>(null) }
+    var clearTransitionToken by remember { mutableIntStateOf(0) }
 
-    val previewDurationMs = if (parsedValue != null && parsedValue > 0) {
-        when (selectedUnit) {
-            CustomTimerUnit.MINUTES -> parsedValue * 60_000L
-            CustomTimerUnit.HOURS -> parsedValue * 3_600_000L
-        }
-    } else {
-        0L
-    }
-    val customDurationMs = if (canStartCustom) previewDurationMs else 0L
+    val hoursFocusRequester = remember { FocusRequester() }
+    val minutesFocusRequester = remember { FocusRequester() }
+
+    val parsedHours = hourInput.toLongOrNull() ?: 0L
+    val parsedMinutes = minuteInput.toLongOrNull() ?: 0L
+    val totalMinutesRaw = parsedHours * 60L + parsedMinutes
+    val isOverLimit = showCustomPanel && totalMinutesRaw > MAX_CUSTOM_MINUTES
+    val canStartCustom = showCustomPanel && totalMinutesRaw in 1L..MAX_CUSTOM_MINUTES
 
     val errorColor = Color(0xFFF87171)
     val shakeOffset = remember { Animatable(0f) }
 
-    LaunchedEffect(isOverLimit, customValueInput, selectedUnit) {
+    fun cancelClearRoll() {
+        clearAnimHours = null
+        clearAnimMinutes = null
+    }
+
+    fun enterInlineEdit(targetColumn: TimerInputColumn, prefillFromActiveTimer: Boolean) {
+        cancelClearRoll()
+        transitionHmsOverride = null
+        if (!showCustomPanel) {
+            if (prefillFromActiveTimer && timerState.isConfigured && timerState.remainingMs > 0L) {
+                val totalMins = ((timerState.remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                val hrs = (totalMins / 60L).coerceAtMost(99L)
+                val mins = totalMins % 60L
+                hourInput = if (hrs > 0L) hrs.toString() else ""
+                minuteInput = mins.toString()
+            } else {
+                hourInput = ""
+                minuteInput = ""
+            }
+        }
+        activeColumn = targetColumn
+        showCustomPanel = true
+        pendingFocusColumn = targetColumn
+    }
+
+    fun submitCustomTimer() {
+        if (canStartCustom) {
+            cancelClearRoll()
+            val convertedMs = totalMinutesRaw * 60_000L
+            val preHours = (hourInput.toIntOrNull() ?: 0).toString().padStart(2, '0')
+            val preMinutes = (minuteInput.toIntOrNull() ?: 0).toString().padStart(2, '0')
+            val preFormatted = "$preHours:$preMinutes:00"
+            val convertedFormatted = formatCountdownHms(convertedMs)
+            transitionHmsOverride = if (preFormatted != convertedFormatted) preFormatted else "00:00:00"
+            setTransitionToken++
+
+            keyboardController?.hide()
+            onStartCustomTimer(convertedMs)
+            showCustomPanel = false
+            hourInput = ""
+            minuteInput = ""
+            pendingFocusColumn = null
+        }
+    }
+
+    LaunchedEffect(setTransitionToken) {
+        if (setTransitionToken > 0) {
+            withFrameNanos { }
+            transitionHmsOverride = null
+        }
+    }
+
+    LaunchedEffect(clearTransitionToken) {
+        if (clearTransitionToken > 0) {
+            withFrameNanos { }
+            clearAnimHours = "00"
+            clearAnimMinutes = "00"
+            delay(360L)
+            clearAnimHours = null
+            clearAnimMinutes = null
+            pendingFocusColumn = activeColumn
+        }
+    }
+
+    LaunchedEffect(showCustomPanel, pendingFocusColumn) {
+        val target = pendingFocusColumn
+        if (showCustomPanel && target != null) {
+            runCatching {
+                when (target) {
+                    TimerInputColumn.HOURS -> hoursFocusRequester.requestFocus()
+                    TimerInputColumn.MINUTES -> minutesFocusRequester.requestFocus()
+                }
+            }
+            keyboardController?.show()
+            pendingFocusColumn = null
+        }
+    }
+
+    LaunchedEffect(isOverLimit, hourInput, minuteInput) {
         if (isOverLimit) {
             shakeOffset.snapTo(0f)
             val deltas = listOf(-14f, 14f, -10f, 10f, -6f, 6f, 0f)
@@ -159,18 +252,12 @@ fun TimerCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             val isClockVisible = timerState.isConfigured || showCustomPanel
-            val hasCustomInput = showCustomPanel && customValueInput.isNotEmpty()
-            val isCustomLivePreview = !timerState.isCounting && hasCustomInput
-            val isCustomErrorPreview = isCustomLivePreview && isOverLimit
-            val displayedRemainingMs = when {
-                isCustomLivePreview -> previewDurationMs
-                timerState.isConfigured -> timerState.remainingMs
-                else -> 0L
-            }
+            val isCustomEditing = showCustomPanel
+            val isCustomError = isCustomEditing && isOverLimit
             val clockTextColor by animateColorAsState(
                 targetValue = when {
-                    isCustomErrorPreview -> errorColor
-                    isCustomLivePreview -> if (canStartCustom) glass.textPrimary else glass.textMuted
+                    isCustomError -> errorColor
+                    isCustomEditing -> if (canStartCustom) glass.textPrimary else glass.textMuted
                     timerState.isCounting -> glass.accentIce
                     timerState.isConfigured -> glass.textPrimary
                     else -> glass.textMuted
@@ -180,22 +267,23 @@ fun TimerCard(
             )
             val clockBorderColor by animateColorAsState(
                 targetValue = when {
-                    isCustomErrorPreview -> errorColor
-                    !isCustomLivePreview && timerState.isCounting -> glass.accentIce.copy(alpha = 0.65f)
+                    isCustomError -> errorColor
+                    !isCustomEditing && timerState.isCounting -> glass.accentIce.copy(alpha = 0.65f)
+                    isCustomEditing -> glass.glassBorderActive.copy(alpha = 0.55f)
                     else -> glass.glassBorder
                 },
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                 label = "timerClockBorderColor"
             )
             val clockProgress = when {
-                isCustomErrorPreview -> 1f
-                isCustomLivePreview -> if (canStartCustom) 1f else 0f
+                isCustomError -> 1f
+                isCustomEditing -> if (canStartCustom) 1f else 0f
                 timerState.isConfigured && timerState.totalDurationMs > 0L ->
                     (timerState.remainingMs.toFloat() / timerState.totalDurationMs.toFloat()).coerceIn(0f, 1f)
                 else -> 0f
             }
 
-            // Collapsible Countdown Display Box (hidden when Off, expands on active timer or Custom)
+            // Unified Countdown Display + Direct Inline Hour/Minute Edit Box
             AnimatedVisibility(
                 visible = isClockVisible,
                 enter = expandVertically() + fadeIn(),
@@ -205,32 +293,113 @@ fun TimerCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .graphicsLayer { translationX = shakeOffset.value }
                             .clip(RoundedCornerShape(16.dp))
                             .background(glass.contentInnerWell)
                             .border(
-                                width = if (isCustomErrorPreview) 1.4.dp else 1.dp,
+                                width = if (isCustomError) 1.4.dp else 1.dp,
                                 color = clockBorderColor,
                                 shape = RoundedCornerShape(16.dp)
                             )
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("timer_display_box"),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            ScrollingCountdownText(
-                                formattedTime = formatCountdownHms(displayedRemainingMs),
-                                color = clockTextColor,
-                                modifier = Modifier.testTag("timer_countdown_display")
-                            )
+                            if (isCustomEditing) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    InlineHourMinuteEditor(
+                                        hourInput = hourInput,
+                                        minuteInput = minuteInput,
+                                        clearAnimHours = clearAnimHours,
+                                        clearAnimMinutes = clearAnimMinutes,
+                                        activeColumn = activeColumn,
+                                        isError = isCustomError,
+                                        errorColor = errorColor,
+                                        hoursFocusRequester = hoursFocusRequester,
+                                        minutesFocusRequester = minutesFocusRequester,
+                                        onSelectColumn = { column ->
+                                            cancelClearRoll()
+                                            activeColumn = column
+                                            pendingFocusColumn = column
+                                        },
+                                        onFocusColumnChanged = { column ->
+                                            activeColumn = column
+                                        },
+                                        onHourChange = { raw ->
+                                            cancelClearRoll()
+                                            hourInput = raw.filter { it.isDigit() }.take(2)
+                                        },
+                                        onMinuteChange = { raw ->
+                                            cancelClearRoll()
+                                            minuteInput = raw.filter { it.isDigit() }.take(3)
+                                        },
+                                        onSubmit = { submitCustomTimer() },
+                                        modifier = Modifier.align(Alignment.Center)
+                                    )
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = hourInput.isNotEmpty() || minuteInput.isNotEmpty(),
+                                        enter = fadeIn(animationSpec = tween(160)) + scaleIn(initialScale = 0.8f),
+                                        exit = fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.8f),
+                                        modifier = Modifier.align(Alignment.CenterEnd)
+                                    ) {
+                                        val clearInteraction = remember { MutableInteractionSource() }
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(28.dp)
+                                                .liquidGlassPressScale(interactionSource = clearInteraction, pressedScale = 0.88f)
+                                                .tvFocusAppearance(shape = CircleShape, cornerRadius = 14.dp, focusedScale = 1.08f)
+                                                .clip(CircleShape)
+                                                .background(glass.contentSurface.copy(alpha = 0.72f))
+                                                .border(1.dp, glass.glassBorder, CircleShape)
+                                                .clickable(
+                                                    interactionSource = clearInteraction,
+                                                    indication = androidx.compose.material3.ripple()
+                                                ) {
+                                                    val prevH = hourInput.ifEmpty { "00" }.padStart(2, '0')
+                                                    val prevM = minuteInput.ifEmpty { "00" }.padStart(2, '0')
+                                                    hourInput = ""
+                                                    minuteInput = ""
+                                                    if (prevH != "00" || prevM != "00") {
+                                                        clearAnimHours = prevH
+                                                        clearAnimMinutes = prevM
+                                                        clearTransitionToken++
+                                                    } else {
+                                                        pendingFocusColumn = activeColumn
+                                                    }
+                                                }
+                                                .testTag("timer_clear_button"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Clear custom timer",
+                                                tint = glass.textSecondary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                TapToEditCountdownDisplay(
+                                    formattedTime = transitionHmsOverride ?: formatCountdownHms(timerState.remainingMs),
+                                    color = clockTextColor,
+                                    onTapHours = { enterInlineEdit(TimerInputColumn.HOURS, prefillFromActiveTimer = true) },
+                                    onTapMinutes = { enterInlineEdit(TimerInputColumn.MINUTES, prefillFromActiveTimer = true) }
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(10.dp))
 
                             val fillColor by animateColorAsState(
                                 targetValue = when {
-                                    isCustomErrorPreview -> errorColor
-                                    !isCustomLivePreview && timerState.isCounting -> glass.accentIce
+                                    isCustomError -> errorColor
+                                    !isCustomEditing && timerState.isCounting -> glass.accentIce
                                     else -> glass.textSecondary
                                 },
                                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
@@ -294,8 +463,13 @@ fun TimerCard(
                         label = "Off",
                         isSelected = selectedTimerIndex == 0,
                         onClick = {
+                            keyboardController?.hide()
+                            cancelClearRoll()
+                            transitionHmsOverride = null
                             showCustomPanel = false
-                            customValueInput = ""
+                            hourInput = ""
+                            minuteInput = ""
+                            pendingFocusColumn = null
                             onCancelTimer()
                         },
                         modifier = Modifier
@@ -307,8 +481,13 @@ fun TimerCard(
                         label = "15m",
                         isSelected = selectedTimerIndex == 1,
                         onClick = {
+                            keyboardController?.hide()
+                            cancelClearRoll()
+                            transitionHmsOverride = null
                             showCustomPanel = false
-                            customValueInput = ""
+                            hourInput = ""
+                            minuteInput = ""
+                            pendingFocusColumn = null
                             onPresetTap(PRESET_15M_MS)
                         },
                         modifier = Modifier
@@ -320,8 +499,13 @@ fun TimerCard(
                         label = "30m",
                         isSelected = selectedTimerIndex == 2,
                         onClick = {
+                            keyboardController?.hide()
+                            cancelClearRoll()
+                            transitionHmsOverride = null
                             showCustomPanel = false
-                            customValueInput = ""
+                            hourInput = ""
+                            minuteInput = ""
+                            pendingFocusColumn = null
                             onPresetTap(PRESET_30M_MS)
                         },
                         modifier = Modifier
@@ -333,8 +517,13 @@ fun TimerCard(
                         label = "1h",
                         isSelected = selectedTimerIndex == 3,
                         onClick = {
+                            keyboardController?.hide()
+                            cancelClearRoll()
+                            transitionHmsOverride = null
                             showCustomPanel = false
-                            customValueInput = ""
+                            hourInput = ""
+                            minuteInput = ""
+                            pendingFocusColumn = null
                             onPresetTap(PRESET_1H_MS)
                         },
                         modifier = Modifier
@@ -342,10 +531,26 @@ fun TimerCard(
                             .slidingSelectorItem(timerSelectorController, 3)
                             .testTag("timer_preset_1h")
                     )
+                    val showSetOnPill = showCustomPanel && canStartCustom
                     TimerPill(
-                        label = "Custom",
+                        label = if (showSetOnPill) "Set" else "Custom",
                         isSelected = selectedTimerIndex == 4,
-                        onClick = { showCustomPanel = !showCustomPanel },
+                        highlightAsAction = showSetOnPill,
+                        onClick = {
+                            when {
+                                showSetOnPill -> submitCustomTimer()
+                                showCustomPanel && !isOverLimit -> {
+                                    keyboardController?.hide()
+                                    cancelClearRoll()
+                                    showCustomPanel = false
+                                    pendingFocusColumn = null
+                                }
+                                showCustomPanel && isOverLimit -> {
+                                    // Keep edit open while over 720-minute limit
+                                }
+                                else -> enterInlineEdit(TimerInputColumn.MINUTES, prefillFromActiveTimer = false)
+                            }
+                        },
                         modifier = Modifier
                             .weight(1.25f)
                             .slidingSelectorItem(timerSelectorController, 4)
@@ -354,200 +559,465 @@ fun TimerCard(
                 }
             }
 
-            // Separate Inner Glass Box for Custom Timer (Single Box + Sliding Unit Toggle, zero "e.g." text)
             AnimatedVisibility(
-                visible = showCustomPanel,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                visible = isCustomError,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
             ) {
-                Column(
+                Text(
+                    text = "Maximum limit is 12 hours (720 minutes)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = errorColor,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { translationX = shakeOffset.value }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(glass.contentInnerWell)
-                            .border(
-                                width = 1.dp,
-                                color = glass.contentBorder,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .padding(12.dp)
-                            .testTag("timer_custom_box"),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Sliding Toggle between Minutes and Hours
-                        SlidingUnitToggle(
-                            selectedUnit = selectedUnit,
-                            onSelectUnit = { newUnit ->
-                                selectedUnit = newUnit
-                                customValueInput = customValueInput.take(newUnit.maxDigits)
-                            }
-                        )
-
-                        // Single Numeric Input Box + Capsule Set Button
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = customValueInput,
-                                onValueChange = { raw ->
-                                    customValueInput = raw.filter { it.isDigit() }.take(selectedUnit.maxDigits)
-                                },
-                                singleLine = true,
-                                isError = isOverLimit,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                textStyle = MaterialTheme.typography.bodyLarge.merge(MonoNumericStyle),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = if (isOverLimit) errorColor else glass.accentIce,
-                                    unfocusedBorderColor = if (isOverLimit) errorColor else glass.contentBorder,
-                                    errorBorderColor = errorColor,
-                                    focusedTextColor = glass.textPrimary,
-                                    unfocusedTextColor = glass.textPrimary,
-                                    errorTextColor = errorColor,
-                                    cursorColor = if (isOverLimit) errorColor else glass.accentIce
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .tvFocusAppearance(shape = RoundedCornerShape(14.dp), cornerRadius = 14.dp, focusedScale = 1.01f)
-                                    .testTag("timer_custom_single_input")
-                            )
-
-                            val setButtonInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .height(52.dp)
-                                    .liquidGlassPressScale(interactionSource = setButtonInteraction, pressedScale = 0.95f)
-                                    .tvFocusAppearance(shape = CircleShape, cornerRadius = 26.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        brush = if (canStartCustom) {
-                                            Brush.linearGradient(listOf(glass.accentIce, glass.accentIndigo))
-                                        } else {
-                                            Brush.linearGradient(listOf(glass.contentSurfaceElevated, glass.contentSurfaceElevated))
-                                        }
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (canStartCustom) glass.glassHighlightTop else glass.contentBorder,
-                                        shape = CircleShape
-                                    )
-                                    .clickable(
-                                        interactionSource = setButtonInteraction,
-                                        indication = androidx.compose.material3.ripple(),
-                                        enabled = canStartCustom
-                                    ) {
-                                        onStartCustomTimer(customDurationMs)
-                                        showCustomPanel = false
-                                        customValueInput = ""
-                                    }
-                                    .padding(horizontal = 20.dp)
-                                    .testTag("timer_custom_start_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Set custom timer",
-                                        tint = if (canStartCustom) glass.onAccent else glass.textMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Set",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (canStartCustom) glass.onAccent else glass.textMuted
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Warning message directly below the custom box when exceeding max limit
-                    AnimatedVisibility(visible = isOverLimit) {
-                        val message = if (selectedUnit == CustomTimerUnit.HOURS) {
-                            "Maximum limit is 12 hours"
-                        } else {
-                            "Maximum limit is 720 minutes"
-                        }
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = errorColor,
-                            modifier = Modifier
-                                .padding(top = 8.dp, start = 4.dp)
-                                .testTag("timer_custom_error")
-                        )
-                    }
-                }
+                        .padding(top = 10.dp, start = 4.dp)
+                        .testTag("timer_custom_error")
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SlidingUnitToggle(
-    selectedUnit: CustomTimerUnit,
-    onSelectUnit: (CustomTimerUnit) -> Unit
+private fun InlineHourMinuteEditor(
+    hourInput: String,
+    minuteInput: String,
+    clearAnimHours: String?,
+    clearAnimMinutes: String?,
+    activeColumn: TimerInputColumn,
+    isError: Boolean,
+    errorColor: Color,
+    hoursFocusRequester: FocusRequester,
+    minutesFocusRequester: FocusRequester,
+    onSelectColumn: (TimerInputColumn) -> Unit,
+    onFocusColumnChanged: (TimerInputColumn) -> Unit,
+    onHourChange: (String) -> Unit,
+    onMinuteChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val digitStyle = MaterialTheme.typography.headlineMedium.merge(MonoNumericStyle).copy(
+        fontSize = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.5.sp,
+        textAlign = TextAlign.Center
+    )
 
-    BoxWithConstraints(
+    Row(
+        modifier = modifier.testTag("timer_inline_editor"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (clearAnimHours != null) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .widthIn(min = 56.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelectColumn(TimerInputColumn.HOURS) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ScrollingDigitsGroup(
+                    digits = clearAnimHours,
+                    color = if (activeColumn == TimerInputColumn.HOURS) {
+                        glass.accentIce.copy(alpha = 0.65f)
+                    } else {
+                        glass.textMuted.copy(alpha = 0.75f)
+                    },
+                    digitStyle = digitStyle,
+                    keyPrefix = "clear_hh"
+                )
+            }
+        } else {
+            TimerDigitFieldSlot(
+                value = hourInput,
+                placeholder = "00",
+                isSelected = activeColumn == TimerInputColumn.HOURS,
+                isError = isError,
+                errorColor = errorColor,
+                digitStyle = digitStyle,
+                focusRequester = hoursFocusRequester,
+                imeAction = ImeAction.Next,
+                contentDescriptionText = "Edit timer hours",
+                tagName = "timer_hours_input",
+                onValueChange = onHourChange,
+                onFocused = { onFocusColumnChanged(TimerInputColumn.HOURS) },
+                onClick = { onSelectColumn(TimerInputColumn.HOURS) },
+                onImeAction = { onSelectColumn(TimerInputColumn.MINUTES) }
+            )
+        }
+
+        Text(
+            text = ":",
+            style = digitStyle,
+            color = if (isError) errorColor else glass.textSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+
+        if (clearAnimMinutes != null) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .widthIn(min = 56.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelectColumn(TimerInputColumn.MINUTES) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ScrollingDigitsGroup(
+                    digits = clearAnimMinutes,
+                    color = if (activeColumn == TimerInputColumn.MINUTES) {
+                        glass.accentIce.copy(alpha = 0.65f)
+                    } else {
+                        glass.textMuted.copy(alpha = 0.75f)
+                    },
+                    digitStyle = digitStyle,
+                    keyPrefix = "clear_mm"
+                )
+            }
+        } else {
+            TimerDigitFieldSlot(
+                value = minuteInput,
+                placeholder = "00",
+                isSelected = activeColumn == TimerInputColumn.MINUTES,
+                isError = isError,
+                errorColor = errorColor,
+                digitStyle = digitStyle,
+                focusRequester = minutesFocusRequester,
+                imeAction = ImeAction.Done,
+                contentDescriptionText = "Edit timer minutes",
+                tagName = "timer_minutes_input",
+                onValueChange = onMinuteChange,
+                onFocused = { onFocusColumnChanged(TimerInputColumn.MINUTES) },
+                onClick = { onSelectColumn(TimerInputColumn.MINUTES) },
+                onImeAction = onSubmit
+            )
+        }
+
+        Text(
+            text = ":",
+            style = digitStyle,
+            color = glass.textMuted.copy(alpha = 0.65f),
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+
+        // Locked seconds column (:00) - non-editable, no box
+        Box(
+            modifier = Modifier
+                .widthIn(min = 52.dp)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .testTag("timer_seconds_locked"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "00",
+                style = digitStyle,
+                color = glass.textMuted.copy(alpha = 0.65f),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimerDigitFieldSlot(
+    value: String,
+    placeholder: String,
+    isSelected: Boolean,
+    isError: Boolean,
+    errorColor: Color,
+    digitStyle: androidx.compose.ui.text.TextStyle,
+    focusRequester: FocusRequester,
+    imeAction: ImeAction,
+    contentDescriptionText: String,
+    tagName: String,
+    onValueChange: (String) -> Unit,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+    onImeAction: () -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val activeDigitColor = when {
+        isError -> errorColor
+        isSelected -> glass.accentIce
+        else -> glass.textPrimary
+    }
+
+    var fieldSelection by remember { mutableStateOf(TextRange(value.length)) }
+    SideEffect {
+        val clampedEnd = fieldSelection.end.coerceIn(0, value.length)
+        val clampedStart = fieldSelection.start.coerceIn(0, value.length)
+        if (clampedStart != fieldSelection.start || clampedEnd != fieldSelection.end) {
+            fieldSelection = TextRange(clampedStart, clampedEnd)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .widthIn(min = 56.dp)
+            .heightIn(min = 48.dp)
+            .tvFocusAppearance(shape = RoundedCornerShape(10.dp), cornerRadius = 10.dp, focusedScale = 1.03f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .semantics {
+                contentDescription = contentDescriptionText
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        BasicTextField(
+            value = TextFieldValue(
+                text = value,
+                selection = TextRange(
+                    fieldSelection.start.coerceIn(0, value.length),
+                    fieldSelection.end.coerceIn(0, value.length)
+                )
+            ),
+            onValueChange = { updated ->
+                val filtered = updated.text.filter { it.isDigit() }
+                fieldSelection = if (filtered.length == updated.text.length) {
+                    updated.selection
+                } else {
+                    TextRange(filtered.length)
+                }
+                onValueChange(filtered)
+            },
+            singleLine = true,
+            textStyle = digitStyle.copy(color = activeDigitColor),
+            cursorBrush = SolidColor(if (isError) errorColor else glass.accentIce),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { onImeAction() },
+                onDone = { onImeAction() }
+            ),
+            modifier = Modifier
+                .width(IntrinsicSize.Min)
+                .widthIn(min = 42.dp)
+                .focusRequester(focusRequester)
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        onFocused()
+                    }
+                }
+                .testTag(tagName),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.Center) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = digitStyle,
+                            color = if (isError) {
+                                errorColor.copy(alpha = 0.55f)
+                            } else if (isSelected) {
+                                glass.accentIce.copy(alpha = 0.55f)
+                            } else {
+                                glass.textMuted.copy(alpha = 0.7f)
+                            },
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TapToEditCountdownDisplay(
+    formattedTime: String,
+    color: Color,
+    onTapHours: () -> Unit,
+    onTapMinutes: () -> Unit
+) {
+    val parts = remember(formattedTime) { formattedTime.split(":") }
+    val hoursText = parts.getOrNull(0) ?: "00"
+    val minutesText = parts.getOrNull(1) ?: "00"
+    val secondsText = parts.getOrNull(2) ?: "00"
+
+    val digitStyle = MaterialTheme.typography.headlineMedium.merge(MonoNumericStyle).copy(
+        fontSize = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.5.sp
+    )
+    val glass = LocalLiquidGlass.current
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(CircleShape)
-            .background(glass.contentSurface)
-            .border(1.dp, glass.contentBorder, CircleShape)
-            .padding(3.dp)
+            .semantics(mergeDescendants = false) {
+                contentDescription = formattedTime
+                text = AnnotatedString(formattedTime)
+            }
+            .testTag("timer_countdown_display"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        val segmentWidth = maxWidth / 2f
-        val indicatorOffset by animateDpAsState(
-            targetValue = if (selectedUnit == CustomTimerUnit.MINUTES) 0.dp else segmentWidth,
-            animationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "unitIndicatorSlide"
+        val hoursInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .widthIn(min = 56.dp)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(
+                    interactionSource = hoursInteraction,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onTapHours
+                )
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .semantics { contentDescription = "Tap to edit timer hours" }
+                .testTag("timer_display_hours_tap"),
+            contentAlignment = Alignment.Center
+        ) {
+            ScrollingDigitsGroup(
+                digits = hoursText,
+                color = color,
+                digitStyle = digitStyle,
+                keyPrefix = "hh"
+            )
+        }
+
+        Text(
+            text = ":",
+            style = digitStyle,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+
+        val minutesInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .widthIn(min = 56.dp)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(
+                    interactionSource = minutesInteraction,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onTapMinutes
+                )
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .semantics { contentDescription = "Tap to edit timer minutes" }
+                .testTag("timer_display_minutes_tap"),
+            contentAlignment = Alignment.Center
+        ) {
+            ScrollingDigitsGroup(
+                digits = minutesText,
+                color = color,
+                digitStyle = digitStyle,
+                keyPrefix = "mm"
+            )
+        }
+
+        Text(
+            text = ":",
+            style = digitStyle,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 2.dp)
         )
 
         Box(
             modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(segmentWidth)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(listOf(glass.accentIce, glass.accentIndigo))
-                )
-                .border(1.dp, glass.glassHighlightTop, CircleShape)
-        )
+                .widthIn(min = 52.dp)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ScrollingDigitsGroup(
+                digits = secondsText,
+                color = color.copy(alpha = if (color == glass.textMuted) 0.7f else 0.88f),
+                digitStyle = digitStyle,
+                keyPrefix = "ss"
+            )
+        }
+    }
+}
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            CustomTimerUnit.entries.forEach { unit ->
-                val isSelected = unit == selectedUnit
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .tvFocusAppearance(shape = CircleShape, cornerRadius = 20.dp, focusedScale = 1.015f)
-                        .clip(CircleShape)
-                        .clickable { onSelectUnit(unit) }
-                        .testTag("timer_unit_${unit.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
+@Composable
+private fun ScrollingDigitsGroup(
+    digits: String,
+    color: Color,
+    digitStyle: androidx.compose.ui.text.TextStyle,
+    keyPrefix: String
+) {
+    var previousDigits by remember { mutableStateOf(digits) }
+    val changedRanks = remember(digits) {
+        val changed = digits.indices.filter { idx ->
+            previousDigits.getOrNull(idx) != digits[idx]
+        }
+        changed.withIndex().associate { (rank, idx) -> idx to rank }
+    }
+    SideEffect {
+        previousDigits = digits
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        digits.forEachIndexed { index, ch ->
+            key("${keyPrefix}_$index") {
+                val staggerDelayMs = (changedRanks[index] ?: 0) * 55
+                AnimatedContent(
+                    targetState = ch,
+                    transitionSpec = {
+                        if (targetState == initialState) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (slideInVertically(
+                                animationSpec = tween(
+                                    durationMillis = 250,
+                                    delayMillis = staggerDelayMs,
+                                    easing = FastOutSlowInEasing
+                                )
+                            ) { height -> height } + fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = 200,
+                                    delayMillis = staggerDelayMs
+                                )
+                            )) togetherWith (slideOutVertically(
+                                animationSpec = tween(
+                                    durationMillis = 250,
+                                    delayMillis = staggerDelayMs,
+                                    easing = FastOutSlowInEasing
+                                )
+                            ) { height -> -height } + fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 170,
+                                    delayMillis = staggerDelayMs
+                                )
+                            )) using SizeTransform(clip = true)
+                        }
+                    },
+                    modifier = Modifier.clipToBounds(),
+                    label = "timerDigit_${keyPrefix}_$index"
+                ) { digit ->
                     Text(
-                        text = unit.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) glass.onAccent else glass.textSecondary
+                        text = digit.toString(),
+                        style = digitStyle,
+                        color = color,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -560,19 +1030,37 @@ private fun TimerPill(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightAsAction: Boolean = false
 ) {
     val glass = LocalLiquidGlass.current
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor by animateColorAsState(
-        targetValue = if (isSelected) Color.Transparent else glass.contentInnerWell,
+        targetValue = when {
+            highlightAsAction -> glass.accentIce
+            isSelected -> Color.Transparent
+            else -> glass.contentInnerWell
+        },
         animationSpec = tween(durationMillis = 180),
         label = "timerPillBg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) Color.Transparent else glass.contentBorder,
+        targetValue = when {
+            highlightAsAction -> glass.accentIce
+            isSelected -> Color.Transparent
+            else -> glass.contentBorder
+        },
         animationSpec = tween(durationMillis = 180),
         label = "timerPillBorder"
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            highlightAsAction -> glass.onAccent
+            isSelected -> glass.accentIce
+            else -> glass.textPrimary
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "timerPillText"
     )
 
     Box(
@@ -599,103 +1087,21 @@ private fun TimerPill(
             .padding(horizontal = 4.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) glass.accentIce else glass.textPrimary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ScrollingCountdownText(
-    formattedTime: String,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val digitStyle = MaterialTheme.typography.headlineMedium.merge(MonoNumericStyle).copy(
-        fontSize = 32.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.5.sp
-    )
-
-    var previousTime by remember { mutableStateOf(formattedTime) }
-    val changedRanks = remember(formattedTime) {
-        val changed = formattedTime.indices.filter { idx ->
-            formattedTime[idx] != ':' && previousTime.getOrNull(idx) != formattedTime[idx]
-        }
-        changed.withIndex().associate { (rank, idx) -> idx to rank }
-    }
-    SideEffect {
-        previousTime = formattedTime
-    }
-
-    Row(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = formattedTime
-            text = AnnotatedString(formattedTime)
-        },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        formattedTime.forEachIndexed { index, ch ->
-            key(index) {
-                if (ch == ':') {
-                    Text(
-                        text = ":",
-                        style = digitStyle,
-                        color = color,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                } else {
-                    val staggerDelayMs = (changedRanks[index] ?: 0) * 55
-                    AnimatedContent(
-                        targetState = ch,
-                        transitionSpec = {
-                            if (targetState == initialState) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                (slideInVertically(
-                                    animationSpec = tween(
-                                        durationMillis = 250,
-                                        delayMillis = staggerDelayMs,
-                                        easing = FastOutSlowInEasing
-                                    )
-                                ) { height -> height } + fadeIn(
-                                    animationSpec = tween(
-                                        durationMillis = 200,
-                                        delayMillis = staggerDelayMs
-                                    )
-                                )) togetherWith (slideOutVertically(
-                                    animationSpec = tween(
-                                        durationMillis = 250,
-                                        delayMillis = staggerDelayMs,
-                                        easing = FastOutSlowInEasing
-                                    )
-                                ) { height -> -height } + fadeOut(
-                                    animationSpec = tween(
-                                        durationMillis = 170,
-                                        delayMillis = staggerDelayMs
-                                    )
-                                )) using SizeTransform(clip = true)
-                            }
-                        },
-                        modifier = Modifier.clipToBounds(),
-                        label = "timerDigit_$index"
-                    ) { digit ->
-                        Text(
-                            text = digit.toString(),
-                            style = digitStyle,
-                            color = color,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(160)) + scaleIn(initialScale = 0.92f)) togetherWith
+                    (fadeOut(animationSpec = tween(120)) + scaleOut(targetScale = 0.92f))
+            },
+            label = "timerPillLabel"
+        ) { currentLabel ->
+            Text(
+                text = currentLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected || highlightAsAction) FontWeight.Bold else FontWeight.Medium,
+                color = textColor,
+                maxLines = 1
+            )
         }
     }
 }

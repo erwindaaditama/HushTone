@@ -2,6 +2,17 @@
 
 All notable changes to **HushTone** are documented in this file.
 
+## [1.0.3] - 2026-12-16
+
+### Improved
+- **Unified Single-Box Sleep Timer**: Replaced the separate bottom input box with direct inline Hours (`HH`) and Minutes (`MM`) editing inside the timer display (`:00` seconds locked, direct blinking cursor without extra inner boxes). Tapping `Custom` starts clean from `00:00`, tapping numbers during an active preset carries over the preset duration, the `Custom` pill smoothly morphs into `Set` once a duration is entered, duration conversion runs only upon starting, a non-shifting `X` clear button resets to `00`, and staggered rolling digit animations match preset transitions on both `Set` and `Clear`.
+- **Adaptive Update Dialog & Cleaner Menu**: Rendered the update dialog inside the main window with real Liquid Glass backdrop blur on Android 12+ and 100% solid opaque surfaces on Android 7–11, and simplified the Check for Updates drawer subtitle to show only the current installed version.
+- **Light UI & Theme Selector Polish**: Softened the Light mode backdrop, cards, and side drawer to a calm cool grey palette, and removed the outer card frame and border around the System/Dark/Light selector in the drawer.
+- **API-Adaptive Playback Notification**: Restored `"Swipe to stop"` on Android 12+ (`API 31+`) while keeping the dedicated `"Playing"` + 1-tap `Stop` action button on Android 7–11 (`API 24–30`).
+
+### Fixed
+- **Settings Preserved Across APK Updates**: Added an automatic one-time DataStore migration from legacy `lumina_noise_preferences` to `hushtone_preferences` alongside Android backup/extraction rules so user settings survive direct over-the-top APK updates.
+
 ## [1.0.2] - 2026-12-15
 
 ### Improved

@@ -335,8 +335,8 @@ fun RightSideDrawerOverlay(
 
         if (fraction > 0.001f || controller.offsetPx.isRunning) {
             val drawerShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-            val drawerFill = lerp(Color(0xE008080A), Color(0x75F5F5F6), glass.lightProgress)
-            val drawerHighlightTop = lerp(Color(0x0AFFFFFF), Color(0x90FFFFFF), glass.lightProgress)
+            val drawerFill = lerp(Color(0xE008080A), Color(0xC2C6C6D0), glass.lightProgress)
+            val drawerHighlightTop = lerp(Color(0x0AFFFFFF), Color(0x78FFFFFF), glass.lightProgress)
             val drawerHighlightBottom = lerp(Color(0x02FFFFFF), Color(0x20FFFFFF), glass.lightProgress)
             LiquidGlassBlurredSurface(
                 backdropLayer = backdropLayer,
@@ -480,7 +480,6 @@ private fun ThemeSwitcherSection(
     initialFocusRequester: FocusRequester? = null
 ) {
     val glass = LocalLiquidGlass.current
-    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
     val themeController = rememberSlidingSelectorController()
     val selectedThemeIndex = ThemePreference.entries.indexOf(themePreference).coerceAtLeast(0)
 
@@ -491,12 +490,7 @@ private fun ThemeSwitcherSection(
         selectedFillColor = glass.accentIce.copy(alpha = 0.2f),
         selectedBorderColor = glass.accentIce,
         selectedBorderWidth = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(drawerCardBg)
-            .border(1.dp, glass.glassBorder, RoundedCornerShape(20.dp))
-            .padding(10.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -567,7 +561,7 @@ private fun ThemeOptionButton(
             .clip(shape)
             .background(
                 if (selected) Color.Transparent
-                else lerp(Color(0xB3161618), Color(0x3DFFFFFF), glass.lightProgress)
+                else lerp(Color(0xB3161618), Color(0x75E6E6EC), glass.lightProgress)
             )
             .border(
                 width = 1.dp,
@@ -609,7 +603,7 @@ private fun DrawerToggleRow(
 ) {
     val glass = LocalLiquidGlass.current
     val shape = RoundedCornerShape(20.dp)
-    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0xB8DADAE2), glass.lightProgress)
     val interactionSource = remember { MutableInteractionSource() }
 
     Row(
@@ -670,7 +664,7 @@ private fun UserGuideMenuButton(
 ) {
     val glass = LocalLiquidGlass.current
     val shape = CircleShape
-    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0xB8DADAE2), glass.lightProgress)
     val interactionSource = remember { MutableInteractionSource() }
 
     Row(
@@ -720,7 +714,7 @@ private fun CheckUpdatesMenuButton(
 ) {
     val glass = LocalLiquidGlass.current
     val shape = RoundedCornerShape(20.dp)
-    val drawerCardBg = lerp(Color(0xC8111113), Color(0x52FFFFFF), glass.lightProgress)
+    val drawerCardBg = lerp(Color(0xC8111113), Color(0xB8DADAE2), glass.lightProgress)
     val interactionSource = remember { MutableInteractionSource() }
 
     val statusBadge: String? = when (updateState) {
@@ -789,15 +783,7 @@ private fun CheckUpdatesMenuButton(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val versionSubtitle = if (updateState is UpdateUiState.UpToDate && !updateState.latestVersion.isNullOrBlank()) {
-                stringResource(
-                    R.string.update_menu_version_synced,
-                    BuildConfig.VERSION_NAME,
-                    updateState.latestVersion
-                )
-            } else {
-                stringResource(R.string.update_menu_version, BuildConfig.VERSION_NAME)
-            }
+            val versionSubtitle = stringResource(R.string.update_menu_version, BuildConfig.VERSION_NAME)
             Text(
                 text = versionSubtitle,
                 style = MaterialTheme.typography.bodySmall,

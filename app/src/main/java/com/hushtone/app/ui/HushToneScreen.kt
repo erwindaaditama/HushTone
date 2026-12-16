@@ -590,6 +590,8 @@ fun HushToneScreen(
                 // Layer 4: GitHub Releases update prompt / download dialog
                 AppUpdateDialog(
                     updateState = updateState,
+                    backdropLayer = backdropLayer,
+                    rootOriginInRoot = rootOriginInRoot,
                     onConfirmUpdate = onConfirmUpdate,
                     onCancelDownload = onCancelUpdateDownload,
                     onDismissPrompt = onDismissUpdatePrompt,

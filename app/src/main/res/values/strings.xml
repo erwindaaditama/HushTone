@@ -3,6 +3,7 @@
     <string name="notif_channel_name">Audio Playback</string>
     <string name="notif_channel_description">Background ambient noise playback control</string>
     <string name="notif_action_stop">Stop</string>
+    <string name="notif_swipe_to_stop">Swipe to stop</string>
     <string name="cd_close_menu">Close side menu</string>
     <string name="cd_open_menu">Open side menu</string>
     <string name="cd_play_pause">Play or stop noise</string>
@@ -16,7 +17,6 @@
     <string name="cd_volume_expand">Open volume slider</string>
     <string name="update_menu_title">Check for Updates</string>
     <string name="update_menu_version">Current v%1$s</string>
-    <string name="update_menu_version_synced">v%1$s • GitHub v%2$s</string>
     <string name="update_status_checking">Checking…</string>
     <string name="update_status_up_to_date">Up to date</string>
     <string name="update_status_available">v%1$s ready</string>

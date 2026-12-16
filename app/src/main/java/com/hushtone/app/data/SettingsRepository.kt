@@ -1,8 +1,11 @@
 package com.hushtone.app.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -21,37 +24,139 @@ import com.hushtone.app.model.ParametricBandConfig
 import com.hushtone.app.model.PersistedAppSettings
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.model.defaultParametricBands
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
+
+private const val LEGACY_DATASTORE_FILE_NAME = "lumina_noise_preferences.preferences_pb"
 
 private val Context.hushToneDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "hushtone_preferences",
     corruptionHandler = ReplaceFileCorruptionHandler(
         produceNewData = { emptyPreferences() }
-    )
+    ),
+    produceMigrations = { appContext ->
+        listOf(LegacyLuminaDataStoreMigration(appContext))
+    }
 )
+
+private class LegacyLuminaDataStoreMigration(
+    private val appContext: Context
+) : DataMigration<Preferences> {
+
+    private val legacyFile: File
+        get() = File(appContext.filesDir, "datastore/$LEGACY_DATASTORE_FILE_NAME")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean {
+        return withContext(Dispatchers.IO) {
+            legacyFile.exists() && legacyFile.isFile && legacyFile.length() > 0L
+        }
+    }
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val tempScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val legacyPrefs = try {
+            val legacyStore = PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = tempScope,
+                produceFile = { legacyFile }
+            )
+            legacyStore.data.first()
+        } catch (_: Exception) {
+            null
+        } finally {
+            tempScope.cancel()
+        } ?: return currentData
+
+        val mutable = currentData.toMutablePreferences()
+        mutable.copyIfMissing(SettingsKeys.NOISE_TYPE, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.MASTER_VOLUME, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.THEME_PREFERENCE, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.NOTIFICATIONS_ENABLED, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.AMBIENT_ENABLED, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.EQ_ENABLED, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.EQ_MODE, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.GRAPHIC_BANDS, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.LOW_CUT_ENABLED, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.LOW_CUT_FREQ, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.LOW_CUT_Q, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.HIGH_CUT_ENABLED, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.HIGH_CUT_FREQ, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.HIGH_CUT_Q, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.PARAMETRIC_BANDS, legacyPrefs)
+        mutable.copyIfMissing(SettingsKeys.SELECTED_PARAM_BAND, legacyPrefs)
+        return mutable.toPreferences()
+    }
+
+    override suspend fun cleanUp() {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (legacyFile.exists()) {
+                    legacyFile.delete()
+                }
+            }
+        }
+    }
+
+    private fun <T> MutablePreferences.copyIfMissing(
+        key: Preferences.Key<T>,
+        source: Preferences
+    ) {
+        if (!contains(key)) {
+            val legacyValue = source[key]
+            if (legacyValue != null) {
+                this[key] = legacyValue
+            }
+        }
+    }
+}
+
+private object SettingsKeys {
+    val NOISE_TYPE = stringPreferencesKey("noise_type")
+    val MASTER_VOLUME = floatPreferencesKey("master_volume")
+    val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
+    val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    val AMBIENT_ENABLED = booleanPreferencesKey("ambient_enabled")
+    val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+    val EQ_MODE = stringPreferencesKey("eq_mode")
+    val GRAPHIC_BANDS = stringPreferencesKey("graphic_bands_db")
+    val LOW_CUT_ENABLED = booleanPreferencesKey("low_cut_enabled")
+    val LOW_CUT_FREQ = floatPreferencesKey("low_cut_freq")
+    val LOW_CUT_Q = floatPreferencesKey("low_cut_q")
+    val HIGH_CUT_ENABLED = booleanPreferencesKey("high_cut_enabled")
+    val HIGH_CUT_FREQ = floatPreferencesKey("high_cut_freq")
+    val HIGH_CUT_Q = floatPreferencesKey("high_cut_q")
+    val PARAMETRIC_BANDS = stringPreferencesKey("parametric_bands")
+    val SELECTED_PARAM_BAND = intPreferencesKey("selected_param_band")
+}
 
 class SettingsRepository(private val context: Context) {
 
     private object Keys {
-        val NOISE_TYPE = stringPreferencesKey("noise_type")
-        val MASTER_VOLUME = floatPreferencesKey("master_volume")
-        val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
-        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
-        val AMBIENT_ENABLED = booleanPreferencesKey("ambient_enabled")
-        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
-        val EQ_MODE = stringPreferencesKey("eq_mode")
-        val GRAPHIC_BANDS = stringPreferencesKey("graphic_bands_db")
-        val LOW_CUT_ENABLED = booleanPreferencesKey("low_cut_enabled")
-        val LOW_CUT_FREQ = floatPreferencesKey("low_cut_freq")
-        val LOW_CUT_Q = floatPreferencesKey("low_cut_q")
-        val HIGH_CUT_ENABLED = booleanPreferencesKey("high_cut_enabled")
-        val HIGH_CUT_FREQ = floatPreferencesKey("high_cut_freq")
-        val HIGH_CUT_Q = floatPreferencesKey("high_cut_q")
-        val PARAMETRIC_BANDS = stringPreferencesKey("parametric_bands")
-        val SELECTED_PARAM_BAND = intPreferencesKey("selected_param_band")
+        val NOISE_TYPE = SettingsKeys.NOISE_TYPE
+        val MASTER_VOLUME = SettingsKeys.MASTER_VOLUME
+        val THEME_PREFERENCE = SettingsKeys.THEME_PREFERENCE
+        val NOTIFICATIONS_ENABLED = SettingsKeys.NOTIFICATIONS_ENABLED
+        val AMBIENT_ENABLED = SettingsKeys.AMBIENT_ENABLED
+        val EQ_ENABLED = SettingsKeys.EQ_ENABLED
+        val EQ_MODE = SettingsKeys.EQ_MODE
+        val GRAPHIC_BANDS = SettingsKeys.GRAPHIC_BANDS
+        val LOW_CUT_ENABLED = SettingsKeys.LOW_CUT_ENABLED
+        val LOW_CUT_FREQ = SettingsKeys.LOW_CUT_FREQ
+        val LOW_CUT_Q = SettingsKeys.LOW_CUT_Q
+        val HIGH_CUT_ENABLED = SettingsKeys.HIGH_CUT_ENABLED
+        val HIGH_CUT_FREQ = SettingsKeys.HIGH_CUT_FREQ
+        val HIGH_CUT_Q = SettingsKeys.HIGH_CUT_Q
+        val PARAMETRIC_BANDS = SettingsKeys.PARAMETRIC_BANDS
+        val SELECTED_PARAM_BAND = SettingsKeys.SELECTED_PARAM_BAND
     }
 
     val settingsFlow: Flow<PersistedAppSettings> = context.hushToneDataStore.data

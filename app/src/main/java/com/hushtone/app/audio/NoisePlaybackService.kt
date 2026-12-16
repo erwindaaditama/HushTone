@@ -245,23 +245,33 @@ class NoisePlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val isAndroid12OrNewer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val notificationTitle = if (isAndroid12OrNewer) {
+            "${noiseType.title} • ${getString(R.string.notif_swipe_to_stop)}"
+        } else {
+            "${noiseType.title} • Playing"
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_hushtone)
-            .setContentTitle("${noiseType.title} • Playing")
+            .setContentTitle(notificationTitle)
             .setContentIntent(openAppIntent)
-            .addAction(
-                R.drawable.ic_stat_hushtone,
-                getString(R.string.notif_action_stop),
-                stopPendingIntent
-            )
             .setDeleteIntent(stopPendingIntent)
-            .setOngoing(true)
+            .setOngoing(!isAndroid12OrNewer)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+
+        if (!isAndroid12OrNewer) {
+            builder.addAction(
+                R.drawable.ic_stat_hushtone,
+                getString(R.string.notif_action_stop),
+                stopPendingIntent
+            )
+        }
 
         if (timerState.isConfigured && timerState.remainingMs > 0L) {
             builder
