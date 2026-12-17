@@ -7,7 +7,9 @@ import androidx.core.content.ContextCompat
 import com.hushtone.app.dsp.AudioDspEngine
 import com.hushtone.app.model.EqualizerSettings
 import com.hushtone.app.model.NoiseType
+import com.hushtone.app.model.SLEEP_TIMER_MAX_MS
 import com.hushtone.app.model.TimerState
+import com.hushtone.app.model.matchingSleepTimerPresetMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,7 +50,6 @@ class PlaybackStateCoordinator(private val appContext: Context) {
 
     private var timerJob: Job? = null
     private var timerEndElapsedMs: Long = 0L
-    private var presetResetArmed: Boolean = false
     private var isForegroundServiceActive: Boolean = false
 
     fun applyInitialSettings(
@@ -157,22 +158,24 @@ class PlaybackStateCoordinator(private val appContext: Context) {
     }
 
     fun onPresetTimerTap(presetMs: Long) {
-        val current = _timerState.value
-        if (!current.isConfigured || current.activePresetMs != presetMs) {
-            presetResetArmed = false
-            configureTimer(durationMs = presetMs, activePresetMs = presetMs)
-        } else if (!presetResetArmed) {
-            presetResetArmed = true
-            configureTimer(durationMs = presetMs, activePresetMs = presetMs)
-        } else {
+        val clamped = presetMs.coerceIn(0L, SLEEP_TIMER_MAX_MS)
+        if (clamped <= 0L) {
             cancelTimer()
+        } else {
+            configureTimer(durationMs = clamped, activePresetMs = clamped)
         }
     }
 
     fun startCustomTimer(durationMs: Long) {
-        if (durationMs <= 0L) return
-        presetResetArmed = false
-        configureTimer(durationMs = durationMs, activePresetMs = null)
+        val clamped = durationMs.coerceIn(0L, SLEEP_TIMER_MAX_MS)
+        if (clamped <= 0L) {
+            cancelTimer()
+            return
+        }
+        configureTimer(
+            durationMs = clamped,
+            activePresetMs = matchingSleepTimerPresetMs(clamped)
+        )
     }
 
     private fun configureTimer(durationMs: Long, activePresetMs: Long?) {
@@ -228,7 +231,6 @@ class PlaybackStateCoordinator(private val appContext: Context) {
                     remainingMs = remaining
                 )
                 if (remaining <= 0L) {
-                    presetResetArmed = false
                     _timerState.value = TimerState()
                     if (_isPlaying.value) {
                         stopPlayback()
@@ -245,8 +247,9 @@ class PlaybackStateCoordinator(private val appContext: Context) {
         timerJob?.cancel()
         timerJob = null
         val remaining = (timerEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        timerEndElapsedMs = 0L
+        dspEngine.setTimerFadeDeadline(0L)
         if (remaining <= 0L) {
-            presetResetArmed = false
             _timerState.value = TimerState()
         } else {
             _timerState.value = current.copy(
@@ -259,7 +262,7 @@ class PlaybackStateCoordinator(private val appContext: Context) {
     fun cancelTimer() {
         timerJob?.cancel()
         timerJob = null
-        presetResetArmed = false
+        timerEndElapsedMs = 0L
         dspEngine.setTimerFadeDeadline(0L)
         _timerState.value = TimerState()
     }

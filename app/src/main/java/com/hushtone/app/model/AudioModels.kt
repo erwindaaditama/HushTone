@@ -95,6 +95,88 @@ data class EqualizerSettings(
     val selectedParametricBand: Int = 0
 )
 
+const val SLEEP_TIMER_MAX_HOURS = 12L
+const val SLEEP_TIMER_MAX_MINUTES = 720
+const val SLEEP_TIMER_MAX_SECONDS = SLEEP_TIMER_MAX_HOURS * 3_600L
+const val SLEEP_TIMER_MAX_MS = SLEEP_TIMER_MAX_SECONDS * 1_000L
+
+const val SLEEP_TIMER_PRESET_15M_MS = 15L * 60_000L
+const val SLEEP_TIMER_PRESET_30M_MS = 30L * 60_000L
+const val SLEEP_TIMER_PRESET_1H_MS = 60L * 60_000L
+const val SLEEP_TIMER_PRESET_2H_MS = 120L * 60_000L
+
+val SLEEP_TIMER_PRESET_DURATIONS_MS = listOf(
+    SLEEP_TIMER_PRESET_15M_MS,
+    SLEEP_TIMER_PRESET_30M_MS,
+    SLEEP_TIMER_PRESET_1H_MS,
+    SLEEP_TIMER_PRESET_2H_MS
+)
+
+val SLEEP_TIMER_SLIDER_STOPS_MS = listOf(
+    0L,
+    5L * 60_000L,
+    10L * 60_000L,
+    15L * 60_000L,
+    30L * 60_000L,
+    45L * 60_000L,
+    60L * 60_000L,
+    120L * 60_000L,
+    180L * 60_000L,
+    300L * 60_000L,
+    480L * 60_000L,
+    600L * 60_000L,
+    720L * 60_000L
+)
+
+fun sleepTimerDurationToFraction(durationMs: Long): Float {
+    if (durationMs <= 0L) return 0f
+    if (durationMs >= SLEEP_TIMER_MAX_MS) return 1f
+    val lastIdx = SLEEP_TIMER_SLIDER_STOPS_MS.lastIndex
+    for (i in 0 until lastIdx) {
+        val low = SLEEP_TIMER_SLIDER_STOPS_MS[i]
+        val high = SLEEP_TIMER_SLIDER_STOPS_MS[i + 1]
+        if (durationMs in low..high) {
+            val localT = (durationMs - low).toFloat() / (high - low).toFloat()
+            return ((i + localT) / lastIdx.toFloat()).coerceIn(0f, 1f)
+        }
+    }
+    return 1f
+}
+
+fun sleepTimerFractionToStopIndex(fraction: Float): Int {
+    val lastIdx = SLEEP_TIMER_SLIDER_STOPS_MS.lastIndex
+    return (fraction.coerceIn(0f, 1f) * lastIdx.toFloat())
+        .roundToInt()
+        .coerceIn(0, lastIdx)
+}
+
+fun sleepTimerNextStopMs(currentDurationMs: Long): Long {
+    val clamped = currentDurationMs.coerceIn(0L, SLEEP_TIMER_MAX_MS)
+    return SLEEP_TIMER_SLIDER_STOPS_MS.firstOrNull { it > clamped } ?: SLEEP_TIMER_MAX_MS
+}
+
+fun sleepTimerPrevStopMs(currentDurationMs: Long): Long {
+    val clamped = currentDurationMs.coerceIn(0L, SLEEP_TIMER_MAX_MS)
+    return SLEEP_TIMER_SLIDER_STOPS_MS.lastOrNull { it < clamped } ?: 0L
+}
+
+fun matchingSleepTimerPresetMs(durationMs: Long): Long? =
+    SLEEP_TIMER_PRESET_DURATIONS_MS.firstOrNull { it == durationMs }
+
+fun formatCompactSleepTimerDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return "Off"
+    val totalSeconds = ((durationMs + 999L) / 1000L).coerceIn(1L, SLEEP_TIMER_MAX_SECONDS)
+    val hours = totalSeconds / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
+    val seconds = totalSeconds % 60L
+
+    return when {
+        hours > 0L -> String.format(java.util.Locale.US, "%dh %02dm %02ds", hours, minutes, seconds)
+        minutes > 0L -> String.format(java.util.Locale.US, "%dm %02ds", minutes, seconds)
+        else -> "${seconds}s"
+    }
+}
+
 data class TimerState(
     val isConfigured: Boolean = false,
     val isCounting: Boolean = false,

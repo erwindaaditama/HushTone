@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -74,6 +79,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -111,13 +117,16 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-private enum class ParametricNodeTarget(val shortLabel: String) {
+private enum class ParametricNodeTarget(
+    val shortLabel: String,
+    val bandIndex: Int? = null
+) {
     LOW_CUT("LC"),
-    HIGH_CUT("HC"),
-    BAND_1("1"),
-    BAND_2("2"),
-    BAND_3("3"),
-    BAND_4("4")
+    BAND_1("1", 0),
+    BAND_2("2", 1),
+    BAND_3("3", 2),
+    BAND_4("4", 3),
+    HIGH_CUT("HC")
 }
 
 @Composable
@@ -159,24 +168,48 @@ fun EqualizerCard(
                     color = glass.textPrimary
                 )
 
-                Switch(
-                    checked = eqSettings.isEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = glass.onAccent,
-                        checkedTrackColor = glass.accentIce,
-                        uncheckedThumbColor = glass.textSecondary,
-                        uncheckedTrackColor = glass.contentInnerWell,
-                        uncheckedBorderColor = glass.contentBorder
-                    ),
+                val switchInteraction = remember { MutableInteractionSource() }
+                var isSwitchFocused by remember { mutableStateOf(false) }
+                Box(
                     modifier = Modifier
-                        .tvFocusAppearance(
-                            shape = RoundedCornerShape(50),
-                            cornerRadius = 18.dp,
-                            focusedScale = 1.06f
+                        .minimumInteractiveComponentSize()
+                        .onFocusChanged { isSwitchFocused = it.isFocused }
+                        .toggleable(
+                            value = eqSettings.isEnabled,
+                            interactionSource = switchInteraction,
+                            indication = null,
+                            role = Role.Switch,
+                            onValueChange = onToggleEnabled
                         )
-                        .testTag("eq_master_toggle")
-                )
+                        .testTag("eq_master_toggle"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 52.dp, height = 32.dp)
+                            .tvFocusAppearance(
+                                shape = CircleShape,
+                                cornerRadius = 16.dp,
+                                focusedScale = 1.06f,
+                                focusedOverride = isSwitchFocused
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Switch(
+                            checked = eqSettings.isEnabled,
+                            onCheckedChange = null,
+                            interactionSource = switchInteraction,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = glass.onControlAccent,
+                                checkedTrackColor = glass.controlAccent,
+                                uncheckedThumbColor = glass.textSecondary,
+                                uncheckedTrackColor = glass.contentInnerWell,
+                                uncheckedBorderColor = glass.contentBorder
+                            ),
+                            modifier = Modifier.focusProperties { canFocus = false }
+                        )
+                    }
+                }
             }
 
             // Hidden by default when Off; revealed smoothly when toggled On
@@ -202,7 +235,7 @@ fun EqualizerCard(
                         controller = modeTabController,
                         cornerRadius = 22.dp,
                         selectedIndex = selectedModeIdx,
-                        selectedFillColor = glass.accentIce,
+                        selectedFillColor = glass.controlAccent,
                         selectedBorderColor = glass.glassHighlightTop,
                         selectedBorderWidth = 1.dp,
                         modifier = Modifier
@@ -238,7 +271,7 @@ fun EqualizerCard(
                                         .padding(horizontal = 8.dp, vertical = 10.dp)
                                         .testTag(
                                             if (mode == EqualizerMode.GRAPHIC_11_BAND) "eq_tab_graphic"
-                                            else "eq_tab_parametric"
+                                             else "eq_tab_parametric"
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -246,7 +279,7 @@ fun EqualizerCard(
                                         text = mode.label,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) glass.onAccent else glass.textSecondary
+                                        color = if (selected) glass.onControlAccent else glass.textSecondary
                                     )
                                 }
                             }
@@ -400,11 +433,11 @@ private fun SlimVerticalMixerBar(
                 shape = bandShape,
                 cornerRadius = 10.dp,
                 focusedScale = 1.03f,
-                ringColorOverride = if (isEditing) glass.accentIce else null,
+                ringColorOverride = if (isEditing) glass.controlAccent else null,
                 showRing = isEditing || LocalTvFocusHost.current != null
             )
             .clip(bandShape)
-            .background(if (isEditing) glass.accentIce.copy(alpha = 0.14f) else Color.Transparent)
+            .background(if (isEditing) glass.controlAccent.copy(alpha = 0.14f) else Color.Transparent)
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.nativeKeyEvent.keyCode) {
@@ -465,7 +498,7 @@ private fun SlimVerticalMixerBar(
         Text(
             text = compactDb,
             style = MonoNumericStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
-            color = if (gainDb > 0.05f || gainDb < -0.05f) glass.accentIce else glass.textSecondary,
+            color = if (gainDb > 0.05f || gainDb < -0.05f) glass.controlAccent else glass.textSecondary,
             maxLines = 1,
             softWrap = false
         )
@@ -539,7 +572,7 @@ private fun SlimVerticalMixerBar(
                 val fillHeight = kotlin.math.abs(centerY - thumbY)
                 if (fillHeight > 1f) {
                     drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(glass.accentIce, glass.accentIndigo)),
+                        brush = Brush.verticalGradient(listOf(glass.controlAccent, glass.controlAccent.copy(alpha = 0.70f))),
                         topLeft = Offset(centerX - trackWidth / 2f, fillTop),
                         size = Size(trackWidth, fillHeight),
                         cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
@@ -557,7 +590,7 @@ private fun SlimVerticalMixerBar(
                     cornerRadius = thumbCorner
                 )
                 drawRoundRect(
-                    color = glass.onAccent.copy(alpha = 0.72f),
+                    color = glass.onControlAccent.copy(alpha = 0.72f),
                     topLeft = thumbTopLeft,
                     size = Size(thumbW, thumbH),
                     cornerRadius = thumbCorner,
@@ -656,7 +689,7 @@ private fun PureGraphParametricPanel(
             "HC • ${formatFrequencyLabel(eqSettings.highCut.frequencyHz)} • Q ${String.format("%.2f", eqSettings.highCut.qFactor)}"
         }
         else -> {
-            val idx = activeNode.ordinal - ParametricNodeTarget.BAND_1.ordinal
+            val idx = activeNode.bandIndex ?: 0
             val band = eqSettings.parametricBands[idx]
             "B${idx + 1} • ${formatFrequencyLabel(band.frequencyHz)} • ${String.format("%+.1f dB", band.gainDb)} • Q ${String.format("%.2f", band.qFactor)}"
         }
@@ -667,11 +700,16 @@ private fun PureGraphParametricPanel(
             ParametricNodeTarget.LOW_CUT -> onUpdateLowCut(LowCutConfig())
             ParametricNodeTarget.HIGH_CUT -> onUpdateHighCut(HighCutConfig())
             else -> {
-                val idx = node.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                val idx = node.bandIndex ?: return
                 val defaults = defaultParametricBands()
                 onUpdateBand(defaults[idx])
             }
         }
+    }
+
+    val toggleFocusRequester = remember { FocusRequester() }
+    val nodeFocusRequesters = remember {
+        ParametricNodeTarget.entries.associateWith { FocusRequester() }
     }
 
     Column(
@@ -687,7 +725,7 @@ private fun PureGraphParametricPanel(
             Text(
                 text = selectedSummary,
                 style = MaterialTheme.typography.labelMedium.merge(MonoNumericStyle),
-                color = if (selectedEnabled) glass.accentIce else glass.textMuted,
+                color = if (selectedEnabled) glass.controlAccent else glass.textMuted,
                 modifier = Modifier.weight(1f)
             )
 
@@ -695,16 +733,20 @@ private fun PureGraphParametricPanel(
             Box(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
+                    .focusRequester(toggleFocusRequester)
+                    .focusProperties {
+                        down = nodeFocusRequesters[activeNode] ?: FocusRequester.Default
+                    }
                     .liquidGlassPressScale(interactionSource = toggleInteraction, pressedScale = 0.95f)
                     .tvFocusAppearance(shape = RoundedCornerShape(50), cornerRadius = 18.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
-                        if (selectedEnabled) glass.accentIce.copy(alpha = 0.2f)
+                        if (selectedEnabled) glass.controlAccent.copy(alpha = 0.2f)
                         else glass.contentInnerWell
                     )
                     .border(
                         1.dp,
-                        if (selectedEnabled) glass.accentIce else glass.contentBorder,
+                        if (selectedEnabled) glass.controlAccent else glass.contentBorder,
                         RoundedCornerShape(50)
                     )
                     .clickable(
@@ -717,7 +759,7 @@ private fun PureGraphParametricPanel(
                             ParametricNodeTarget.HIGH_CUT ->
                                 onUpdateHighCut(eqSettings.highCut.copy(enabled = !eqSettings.highCut.enabled))
                             else -> {
-                                val idx = activeNode.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                val idx = activeNode.bandIndex ?: return@clickable
                                 val b = eqSettings.parametricBands[idx]
                                 onUpdateBand(b.copy(enabled = !b.enabled))
                             }
@@ -730,7 +772,7 @@ private fun PureGraphParametricPanel(
                 Text(
                     text = if (selectedEnabled) "On" else "Bypass",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (selectedEnabled) glass.accentIce else glass.textSecondary
+                    color = if (selectedEnabled) glass.controlAccent else glass.textSecondary
                 )
             }
         }
@@ -744,8 +786,8 @@ private fun PureGraphParametricPanel(
                 controller = peqNodeController,
                 cornerRadius = 20.dp,
                 selectedIndex = activeNode.ordinal,
-                selectedFillColor = glass.accentIndigo.copy(alpha = 0.22f),
-                selectedBorderColor = glass.accentIce,
+                selectedFillColor = glass.controlAccent.copy(alpha = 0.22f),
+                selectedBorderColor = glass.controlAccent,
                 selectedBorderWidth = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -762,12 +804,16 @@ private fun PureGraphParametricPanel(
                                 .weight(1f)
                                 .heightIn(min = 40.dp)
                                 .slidingSelectorItem(peqNodeController, target.ordinal)
+                                .focusRequester(nodeFocusRequesters.getValue(target))
+                                .focusProperties {
+                                    if (!isAdjustingNode) {
+                                        up = toggleFocusRequester
+                                    }
+                                }
                                 .onFocusChanged { focusState ->
                                     if (focusState.isFocused) {
                                         activeNode = target
-                                        if (target.ordinal >= ParametricNodeTarget.BAND_1.ordinal) {
-                                            onSelectBand(target.ordinal - ParametricNodeTarget.BAND_1.ordinal)
-                                        }
+                                        target.bandIndex?.let { onSelectBand(it) }
                                     } else {
                                         isAdjustingNode = false
                                     }
@@ -775,13 +821,13 @@ private fun PureGraphParametricPanel(
                                 .tvFocusAppearance(
                                     shape = pillShape,
                                     cornerRadius = 20.dp,
-                                    ringColorOverride = if (isAdjustingNode) glass.accentIce else null,
+                                    ringColorOverride = if (isAdjustingNode) glass.controlAccent else null,
                                     showRing = isAdjustingNode || LocalTvFocusHost.current != null
                                 )
                                 .clip(pillShape)
                                 .background(
                                     when {
-                                        isAdjustingNode -> glass.accentIce.copy(alpha = 0.28f)
+                                        isAdjustingNode -> glass.controlAccent.copy(alpha = 0.28f)
                                         isSelected -> Color.Transparent
                                         else -> glass.contentInnerWell
                                     }
@@ -789,7 +835,7 @@ private fun PureGraphParametricPanel(
                                 .border(
                                     1.dp,
                                     when {
-                                        isAdjustingNode -> glass.accentIce
+                                        isAdjustingNode -> glass.controlAccent
                                         isSelected -> Color.Transparent
                                         else -> glass.contentBorder
                                     },
@@ -827,7 +873,7 @@ private fun PureGraphParametricPanel(
                                                     onUpdateHighCut(eqSettings.highCut.copy(enabled = true, frequencyHz = nextFreq.roundToInt().toFloat()))
                                                 }
                                                 else -> {
-                                                    val idx = target.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                                    val idx = target.bandIndex ?: return@onKeyEvent false
                                                     val band = eqSettings.parametricBands[idx]
                                                     val nextFreq = (band.frequencyHz * stepFactor).coerceIn(20f, 20000f)
                                                     onUpdateBand(band.copy(enabled = true, frequencyHz = nextFreq.roundToInt().toFloat()))
@@ -849,7 +895,7 @@ private fun PureGraphParametricPanel(
                                                     onUpdateHighCut(eqSettings.highCut.copy(enabled = true, qFactor = (nextQ * 100f).roundToInt() / 100f))
                                                 }
                                                 else -> {
-                                                    val idx = target.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                                                    val idx = target.bandIndex ?: return@onKeyEvent false
                                                     val band = eqSettings.parametricBands[idx]
                                                     val nextGain = (((band.gainDb + dir * 0.5f) * 2f).roundToInt() / 2f).coerceIn(-12f, 12f)
                                                     onUpdateBand(band.copy(enabled = true, gainDb = nextGain))
@@ -868,7 +914,7 @@ private fun PureGraphParametricPanel(
                                 text = target.shortLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSelected || isAdjustingNode) glass.accentIce else glass.textSecondary
+                                color = if (isSelected || isAdjustingNode) glass.controlAccent else glass.textSecondary
                             )
                         }
                     }
@@ -918,7 +964,7 @@ private fun PureGraphParametricPanel(
                     y = centerY
                 )
                 else -> {
-                    val idx = target.ordinal - ParametricNodeTarget.BAND_1.ordinal
+                    val idx = target.bandIndex ?: 0
                     val band = settings.parametricBands[idx]
                     Offset(
                         x = freqToX(band.frequencyHz, size.width),
@@ -1004,15 +1050,16 @@ private fun PureGraphParametricPanel(
                                                 )
                                             }
                                             else -> {
-                                                val idx = node.ordinal - ParametricNodeTarget.BAND_1.ordinal
-                                                val band = settings.parametricBands[idx]
-                                                val nextQ = (band.qFactor / ratio).coerceIn(0.3f, 10.0f)
-                                                onUpdateBand(
-                                                    band.copy(
-                                                        enabled = true,
-                                                        qFactor = (nextQ * 100f).roundToInt() / 100f
+                                                node.bandIndex?.let { idx ->
+                                                    val band = settings.parametricBands[idx]
+                                                    val nextQ = (band.qFactor / ratio).coerceIn(0.3f, 10.0f)
+                                                    onUpdateBand(
+                                                        band.copy(
+                                                            enabled = true,
+                                                            qFactor = (nextQ * 100f).roundToInt() / 100f
+                                                        )
                                                     )
-                                                )
+                                                }
                                             }
                                         }
                                     }
@@ -1040,9 +1087,7 @@ private fun PureGraphParametricPanel(
 
                                         hitNode?.let { matched ->
                                             activeNode = matched
-                                            if (matched.ordinal >= ParametricNodeTarget.BAND_1.ordinal) {
-                                                onSelectBand(matched.ordinal - ParametricNodeTarget.BAND_1.ordinal)
-                                            }
+                                            matched.bandIndex?.let { onSelectBand(it) }
 
                                             longPressJob?.cancel()
                                             longPressJob = scope.launch {
@@ -1089,17 +1134,18 @@ private fun PureGraphParametricPanel(
                                                 )
                                             }
                                             else -> {
-                                                val idx = node.ordinal - ParametricNodeTarget.BAND_1.ordinal
-                                                val band = settings.parametricBands[idx]
-                                                val freq = xToFreq(pos.x, canvasSize.width).coerceIn(20f, 20000f)
-                                                val gain = yToDb(pos.y, canvasSize.height)
-                                                onUpdateBand(
-                                                    band.copy(
-                                                        enabled = true,
-                                                        frequencyHz = freq.roundToInt().toFloat(),
-                                                        gainDb = (gain * 10f).roundToInt() / 10f
+                                                node.bandIndex?.let { idx ->
+                                                    val band = settings.parametricBands[idx]
+                                                    val freq = xToFreq(pos.x, canvasSize.width).coerceIn(20f, 20000f)
+                                                    val gain = yToDb(pos.y, canvasSize.height)
+                                                    onUpdateBand(
+                                                        band.copy(
+                                                            enabled = true,
+                                                            frequencyHz = freq.roundToInt().toFloat(),
+                                                            gainDb = (gain * 10f).roundToInt() / 10f
+                                                        )
                                                     )
-                                                )
+                                                }
                                             }
                                         }
                                     }
@@ -1176,14 +1222,14 @@ private fun PureGraphParametricPanel(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            glass.accentIce.copy(alpha = 0.28f),
-                            glass.accentIndigo.copy(alpha = 0.04f)
+                            glass.controlAccent.copy(alpha = 0.28f),
+                            glass.controlAccent.copy(alpha = 0.04f)
                         )
                     )
                 )
                 drawPath(
                     path = curvePath,
-                    brush = Brush.horizontalGradient(listOf(glass.accentIce, glass.accentIndigo)),
+                    brush = Brush.horizontalGradient(listOf(glass.controlAccent, glass.controlAccent.copy(alpha = 0.85f))),
                     style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
 
@@ -1194,19 +1240,19 @@ private fun PureGraphParametricPanel(
                     val isNodeEnabled = when (target) {
                         ParametricNodeTarget.LOW_CUT -> eqSettings.lowCut.enabled
                         ParametricNodeTarget.HIGH_CUT -> eqSettings.highCut.enabled
-                        else -> eqSettings.parametricBands[target.ordinal - ParametricNodeTarget.BAND_1.ordinal].enabled
+                        else -> eqSettings.parametricBands[target.bandIndex ?: 0].enabled
                     }
 
                     val nodeRadius = if (isSelected) 13.dp.toPx() else 10.dp.toPx()
                     val nodeColor = when {
-                        isSelected -> glass.accentIce
-                        isNodeEnabled -> glass.accentIndigo
+                        isSelected -> glass.controlAccent
+                        isNodeEnabled -> glass.controlAccent.copy(alpha = 0.90f)
                         else -> glass.textMuted
                     }
 
                     if (isSelected) {
                         drawCircle(
-                            color = glass.accentIce.copy(alpha = 0.25f),
+                            color = glass.controlAccent.copy(alpha = 0.25f),
                             radius = 22.dp.toPx(),
                             center = pos
                         )
@@ -1229,7 +1275,7 @@ private fun PureGraphParametricPanel(
                         style = TextStyle(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isNodeEnabled) glass.onAccent else glass.textSecondary
+                            color = if (isNodeEnabled) glass.onControlAccent else glass.textSecondary
                         )
                     )
                     drawText(
@@ -1328,7 +1374,7 @@ private fun ResetPillButton(
             Icon(
                 imageVector = Icons.Rounded.Refresh,
                 contentDescription = label,
-                tint = glass.accentIce,
+                tint = glass.controlAccent,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))

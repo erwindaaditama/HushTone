@@ -246,7 +246,8 @@ fun Modifier.tvFocusAppearance(
     cornerRadius: Dp = 18.dp,
     focusedScale: Float = 1.035f,
     ringColorOverride: Color? = null,
-    showRing: Boolean = true
+    showRing: Boolean = true,
+    focusedOverride: Boolean? = null
 ): Modifier = composed {
     val glass = LocalLiquidGlass.current
     val density = LocalDensity.current
@@ -255,20 +256,21 @@ fun Modifier.tvFocusAppearance(
     val focusHost = LocalTvFocusHost.current
     val focusKey = remember { Any() }
 
-    var isFocused by remember { mutableStateOf(false) }
+    var internalFocused by remember { mutableStateOf(false) }
+    val effectiveFocused = focusedOverride ?: internalFocused
     var hasLayout by remember { mutableStateOf(false) }
     var layoutLeftPx by remember { mutableFloatStateOf(0f) }
     var layoutTopPx by remember { mutableFloatStateOf(0f) }
     var layoutWidthPx by remember { mutableFloatStateOf(0f) }
     var layoutHeightPx by remember { mutableFloatStateOf(0f) }
 
-    val isFocusActive = isFocused && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+    val isFocusActive = effectiveFocused && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
     val shouldReportToHost = focusHost != null && isFocusActive && showRing
     val drawLocalRing = focusHost == null && showRing
 
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
 
-    fun publishToHostIfActive(focused: Boolean = isFocused) {
+    fun publishToHostIfActive(focused: Boolean = effectiveFocused) {
         val host = focusHost ?: return
         val focusActive = focused && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
         if (focusActive && showRing && hasLayout && layoutWidthPx > 1f && layoutHeightPx > 1f) {
@@ -327,8 +329,8 @@ fun Modifier.tvFocusAppearance(
 
     this
         .onFocusChanged { state ->
-            isFocused = state.isFocused
-            publishToHostIfActive(focused = state.isFocused)
+            internalFocused = state.isFocused
+            publishToHostIfActive(focused = focusedOverride ?: state.isFocused)
         }
         .onGloballyPositioned { coords ->
             if (!coords.isAttached) return@onGloballyPositioned

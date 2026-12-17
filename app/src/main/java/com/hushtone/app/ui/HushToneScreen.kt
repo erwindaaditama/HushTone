@@ -55,11 +55,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -105,7 +108,7 @@ import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
 import com.hushtone.app.update.UpdateUiState
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun HushToneScreen(
     uiState: AudioUiState,
@@ -165,7 +168,9 @@ fun HushToneScreen(
 
     var isVolumeTouchActive by remember { mutableStateOf(false) }
     var isParametricGraphTouchActive by remember { mutableStateOf(false) }
-    val isExcludedHorizontalControl = isVolumeTouchActive || isParametricGraphTouchActive
+    var isTimerSliderTouchActive by remember { mutableStateOf(false) }
+    val isExcludedHorizontalControl =
+        isVolumeTouchActive || isParametricGraphTouchActive || isTimerSliderTouchActive
     var isAudioOnlyActive by rememberSaveable { mutableStateOf(false) }
     var wasAudioOnlyActive by remember { mutableStateOf(false) }
 
@@ -199,6 +204,7 @@ fun HushToneScreen(
                 .onPreviewKeyEvent { keyEvent ->
                     if (!showUserGuide &&
                         !isAudioOnlyActive &&
+                        !isUpdateDialogVisible &&
                         keyEvent.type == KeyEventType.KeyDown &&
                         keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU
                     ) {
@@ -264,6 +270,14 @@ fun HushToneScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .focusProperties {
+                            canFocus = isMainFocusHostActive
+                            enter = {
+                                if (isMainFocusHostActive) FocusRequester.Default
+                                else FocusRequester.Cancel
+                            }
+                        }
+                        .focusGroup()
                         .then(
                             if (backdropLayer != null) {
                                 Modifier.drawWithContent {
@@ -443,7 +457,10 @@ fun HushToneScreen(
                                         timerState = uiState.timer,
                                         onPresetTap = onPresetTimerTap,
                                         onStartCustomTimer = onStartCustomTimer,
-                                        onCancelTimer = onCancelTimer
+                                        onCancelTimer = onCancelTimer,
+                                        onSliderTouchActive = { active ->
+                                            isTimerSliderTouchActive = active
+                                        }
                                     )
                                 }
 
@@ -521,7 +538,10 @@ fun HushToneScreen(
                                     timerState = uiState.timer,
                                     onPresetTap = onPresetTimerTap,
                                     onStartCustomTimer = onStartCustomTimer,
-                                    onCancelTimer = onCancelTimer
+                                    onCancelTimer = onCancelTimer,
+                                    onSliderTouchActive = { active ->
+                                        isTimerSliderTouchActive = active
+                                    }
                                 )
 
                                 // Card 3: Equalizer (Hidden by default when Off)
@@ -581,8 +601,9 @@ fun HushToneScreen(
                     onOpenUserGuide = { showUserGuide = true },
                     onCheckForUpdates = onCheckForUpdates,
                     onDrawerClosed = {
-                        if (isTvLandscape && !isAudioOnlyActive) {
-                            runCatching { tvMenuFocusRequester.requestFocus() }
+                        if (isTvDevice && !isAudioOnlyActive && !showUserGuide && !isUpdateDialogVisible) {
+                            val target = if (isTvLandscape) tvMenuFocusRequester else playFocusRequester
+                            runCatching { target.requestFocus() }
                         }
                     }
                 )

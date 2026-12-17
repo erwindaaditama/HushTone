@@ -1,6 +1,7 @@
 package com.hushtone.app.ui
 
 import android.os.Build
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -66,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -76,6 +80,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -93,7 +98,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun UserGuideScreen(
     onBack: () -> Unit,
@@ -101,6 +106,8 @@ fun UserGuideScreen(
 ) {
     val glass = LocalLiquidGlass.current
     val isTvDevice = rememberIsTvDevice()
+    val inputModeManager = LocalInputModeManager.current
+    val isDpadNavigation = isTvDevice || inputModeManager.inputMode != InputMode.Touch
     val density = LocalDensity.current
     val overscrollState = rememberRubberBandOverscrollState()
     val scrollState = rememberScrollState()
@@ -191,8 +198,8 @@ fun UserGuideScreen(
         )
     }
 
-    LaunchedEffect(isTvDevice) {
-        if (isTvDevice) {
+    LaunchedEffect(isDpadNavigation) {
+        if (isDpadNavigation) {
             runCatching { backFocusRequester.requestFocus() }
         }
     }
@@ -203,12 +210,17 @@ fun UserGuideScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .focusProperties { canFocus = false }
             .clickable(
                 interactionSource = rootTapBlockerInteraction,
                 indication = null,
                 onClick = {}
             )
-            .focusProperties { canFocus = false }
+            .focusProperties {
+                canFocus = false
+                exit = { FocusRequester.Cancel }
+            }
+            .focusGroup()
             .onGloballyPositioned { coords ->
                 rootOriginInRoot = coords.positionInRoot()
             }
@@ -244,7 +256,7 @@ fun UserGuideScreen(
                         .widthIn(max = if (isTvDevice) 820.dp else 620.dp)
                         .onSizeChanged { viewportHeightPx = it.height }
                         .then(
-                            if (isTvDevice) {
+                            if (isDpadNavigation) {
                                 Modifier
                                     .focusRequester(pageFocusRequester)
                                     .focusProperties {
@@ -261,16 +273,17 @@ fun UserGuideScreen(
                                         }
                                         val stepPx = (viewportHeightPx * 0.34f).toInt().coerceAtLeast(180)
                                         val pageStepPx = (viewportHeightPx * 0.72f).toInt().coerceAtLeast(320)
-                                        when (keyEvent.key) {
-                                            Key.DirectionDown -> {
+                                        val nativeCode = keyEvent.nativeKeyEvent.keyCode
+                                        when {
+                                            keyEvent.key == Key.DirectionDown || nativeCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
                                                 animatePageScrollBy(stepPx)
                                                 true
                                             }
-                                            Key.PageDown -> {
+                                            keyEvent.key == Key.PageDown || nativeCode == AndroidKeyEvent.KEYCODE_PAGE_DOWN -> {
                                                 animatePageScrollBy(pageStepPx)
                                                 true
                                             }
-                                            Key.DirectionUp -> {
+                                            keyEvent.key == Key.DirectionUp || nativeCode == AndroidKeyEvent.KEYCODE_DPAD_UP -> {
                                                 val currentOrTarget = if (activeScrollJob?.isActive == true) {
                                                     targetScrollPx
                                                 } else {
@@ -285,7 +298,7 @@ fun UserGuideScreen(
                                                 }
                                                 true
                                             }
-                                            Key.PageUp -> {
+                                            keyEvent.key == Key.PageUp || nativeCode == AndroidKeyEvent.KEYCODE_PAGE_UP -> {
                                                 val currentOrTarget = if (activeScrollJob?.isActive == true) {
                                                     targetScrollPx
                                                 } else {
@@ -367,24 +380,25 @@ fun UserGuideScreen(
                             up = backFocusRequester
                             left = backFocusRequester
                             right = backFocusRequester
-                            down = if (isTvDevice && scrollState.maxValue > 0) {
+                            down = if (isDpadNavigation && scrollState.maxValue > 0) {
                                 pageFocusRequester
                             } else {
                                 backFocusRequester
                             }
                         }
                         .onPreviewKeyEvent { keyEvent ->
-                            if (!isTvDevice || keyEvent.type != KeyEventType.KeyDown || scrollState.maxValue <= 0) {
+                            if (!isDpadNavigation || keyEvent.type != KeyEventType.KeyDown || scrollState.maxValue <= 0) {
                                 return@onPreviewKeyEvent false
                             }
-                            when (keyEvent.key) {
-                                Key.DirectionDown -> {
+                            val nativeCode = keyEvent.nativeKeyEvent.keyCode
+                            when {
+                                keyEvent.key == Key.DirectionDown || nativeCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
                                     val stepPx = (viewportHeightPx * 0.34f).toInt().coerceAtLeast(180)
                                     runCatching { pageFocusRequester.requestFocus() }
                                     animatePageScrollBy(stepPx)
                                     true
                                 }
-                                Key.PageDown -> {
+                                keyEvent.key == Key.PageDown || nativeCode == AndroidKeyEvent.KEYCODE_PAGE_DOWN -> {
                                     val pageStepPx = (viewportHeightPx * 0.72f).toInt().coerceAtLeast(320)
                                     runCatching { pageFocusRequester.requestFocus() }
                                     animatePageScrollBy(pageStepPx)
@@ -394,7 +408,7 @@ fun UserGuideScreen(
                             }
                         }
                         .onFocusChanged { focusState ->
-                            if (isTvDevice && focusState.isFocused && scrollState.value > 0) {
+                            if (isDpadNavigation && focusState.isFocused && scrollState.value > 0) {
                                 targetScrollPx = 0
                                 activeScrollJob?.cancel()
                                 activeScrollJob = coroutineScope.launch {
@@ -451,7 +465,7 @@ fun UserGuideScreen(
             }
         }
 
-        if (isTvDevice && scrollState.maxValue > 0 && viewportHeightPx > 0) {
+        if (isDpadNavigation && scrollState.maxValue > 0 && viewportHeightPx > 0) {
             val topClearance = if (headerHeightPx > 0) headerHeightDp + 10.dp else 96.dp
             val bottomClearance = navBottomPadding + 32.dp
             val thumbAlpha by animateFloatAsState(

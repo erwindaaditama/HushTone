@@ -1,5 +1,6 @@
 package com.hushtone.app.ui.theme
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.hushtone.app.model.NoiseType
 import com.hushtone.app.model.ThemePreference
 
 @Immutable
@@ -44,7 +46,9 @@ data class LiquidGlassPalette(
     val scrim: Color,
     val noiseWhite: Color,
     val noisePink: Color,
-    val noiseBrown: Color
+    val noiseBrown: Color,
+    val controlAccent: Color = DarkAccentIce,
+    val onControlAccent: Color = DarkOnAccent
 )
 
 private val DarkLiquidGlassPalette = LiquidGlassPalette(
@@ -73,7 +77,9 @@ private val DarkLiquidGlassPalette = LiquidGlassPalette(
     scrim = DarkScrim,
     noiseWhite = NoiseWhiteDark,
     noisePink = NoisePinkDark,
-    noiseBrown = NoiseBrownDark
+    noiseBrown = NoiseBrownDark,
+    controlAccent = DarkAccentIce,
+    onControlAccent = DarkOnAccent
 )
 
 private val LightLiquidGlassPalette = LiquidGlassPalette(
@@ -102,7 +108,9 @@ private val LightLiquidGlassPalette = LiquidGlassPalette(
     scrim = LightScrim,
     noiseWhite = NoiseWhiteLight,
     noisePink = NoisePinkLight,
-    noiseBrown = NoiseBrownLight
+    noiseBrown = NoiseBrownLight,
+    controlAccent = LightAccentIce,
+    onControlAccent = LightOnAccent
 )
 
 val LocalLiquidGlass = staticCompositionLocalOf { DarkLiquidGlassPalette }
@@ -169,7 +177,9 @@ private fun lerpPalette(
         scrim = lerp(dark.scrim, light.scrim, t),
         noiseWhite = lerp(dark.noiseWhite, light.noiseWhite, t),
         noisePink = lerp(dark.noisePink, light.noisePink, t),
-        noiseBrown = lerp(dark.noiseBrown, light.noiseBrown, t)
+        noiseBrown = lerp(dark.noiseBrown, light.noiseBrown, t),
+        controlAccent = lerp(dark.controlAccent, light.controlAccent, t),
+        onControlAccent = lerp(dark.onControlAccent, light.onControlAccent, t)
     )
 }
 
@@ -199,6 +209,7 @@ private fun lerpColorScheme(
 @Composable
 fun HushToneTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,
+    noiseType: NoiseType = NoiseType.PINK,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -214,7 +225,33 @@ fun HushToneTheme(
         label = "themeLightProgress"
     )
 
-    val glassPalette = lerpPalette(DarkLiquidGlassPalette, LightLiquidGlassPalette, lightProgress)
+    val targetControlAccent = when (noiseType) {
+        NoiseType.WHITE -> if (useDarkTheme) Color(0xFFFFFFFF) else LightAccentIce
+        NoiseType.PINK -> if (useDarkTheme) NoisePinkDark else NoisePinkLight
+        NoiseType.BROWN -> if (useDarkTheme) NoiseBrownDark else NoiseBrownLight
+    }
+    val targetOnControlAccent = when (noiseType) {
+        NoiseType.WHITE -> if (useDarkTheme) Color(0xFF000000) else Color(0xFFFFFFFF)
+        NoiseType.PINK -> if (useDarkTheme) Color(0xFF190711) else Color(0xFFFFFFFF)
+        NoiseType.BROWN -> if (useDarkTheme) Color(0xFF1A0F07) else Color(0xFFFFFFFF)
+    }
+
+    val animatedControlAccent by animateColorAsState(
+        targetValue = targetControlAccent,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "themeControlAccent"
+    )
+    val animatedOnControlAccent by animateColorAsState(
+        targetValue = targetOnControlAccent,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "themeOnControlAccent"
+    )
+
+    val baseGlassPalette = lerpPalette(DarkLiquidGlassPalette, LightLiquidGlassPalette, lightProgress)
+    val glassPalette = baseGlassPalette.copy(
+        controlAccent = animatedControlAccent,
+        onControlAccent = animatedOnControlAccent
+    )
     val colorScheme = lerpColorScheme(DarkColorScheme, LightColorScheme, lightProgress)
 
     CompositionLocalProvider(LocalLiquidGlass provides glassPalette) {
@@ -225,3 +262,4 @@ fun HushToneTheme(
         )
     }
 }
+

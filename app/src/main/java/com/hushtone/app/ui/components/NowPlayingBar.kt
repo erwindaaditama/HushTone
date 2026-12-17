@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -63,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -146,17 +148,30 @@ fun NowPlayingBar(
         isVolumeExpanded = false
     }
 
+    LaunchedEffect(isVolumeExpanded, isTvDevice) {
+        if (isVolumeExpanded) {
+            wasVolumeExpanded = true
+        } else {
+            onVolumeTouchActive(false)
+            if (wasVolumeExpanded) {
+                wasVolumeExpanded = false
+                isExpandedVolumeFocused = false
+                if (isTvDevice && shouldRestoreCollapsedFocus) {
+                    shouldRestoreCollapsedFocus = false
+                    withFrameNanos { }
+                    runCatching { collapsedVolumeFocusRequester.requestFocus() }
+                } else {
+                    shouldRestoreCollapsedFocus = false
+                }
+            }
+        }
+    }
+
     // Auto-collapse expanded volume capsule 3 seconds after the last touch/key interaction
     LaunchedEffect(isVolumeExpanded, isSliderDragging, interactionTick) {
         if (isVolumeExpanded && !isSliderDragging) {
             delay(3000L)
             collapseVolume()
-        }
-    }
-
-    LaunchedEffect(isVolumeExpanded) {
-        if (!isVolumeExpanded) {
-            onVolumeTouchActive(false)
         }
     }
 
@@ -227,37 +242,35 @@ fun NowPlayingBar(
                 modifier = Modifier
                     .width(collapsedSize)
                     .height(capsuleHeight)
-                    .then(
-                        if (!isVolumeExpanded) {
-                            Modifier
-                                .liquidGlassPressScale(
-                                    interactionSource = expandInteraction,
-                                    pressedScale = 0.92f
-                                )
-                                .focusRequester(collapsedVolumeFocusRequester)
-                                .then(
-                                    if (playFocusRequester != null) {
-                                        Modifier.focusProperties { down = playFocusRequester }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .tvFocusAppearance(
-                                    shape = CircleShape,
-                                    cornerRadius = 27.dp,
-                                    focusedScale = 1.05f
-                                )
-                                .clickable(
-                                    interactionSource = expandInteraction,
-                                    indication = androidx.compose.material3.ripple()
-                                ) {
-                                    interactionTick++
-                                    isVolumeExpanded = true
-                                }
-                                .testTag("volume_expand_button")
-                        } else {
-                            Modifier
+                    .liquidGlassPressScale(
+                        interactionSource = expandInteraction,
+                        pressedScale = if (!isVolumeExpanded) 0.92f else 1f
+                    )
+                    .focusRequester(collapsedVolumeFocusRequester)
+                    .focusProperties {
+                        canFocus = !isVolumeExpanded
+                        if (!isVolumeExpanded && playFocusRequester != null) {
+                            down = playFocusRequester
                         }
+                    }
+                    .tvFocusAppearance(
+                        shape = CircleShape,
+                        cornerRadius = 27.dp,
+                        focusedScale = 1.05f,
+                        showRing = !isVolumeExpanded
+                    )
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = !isVolumeExpanded,
+                        interactionSource = expandInteraction,
+                        indication = null
+                    ) {
+                        interactionTick++
+                        isVolumeExpanded = true
+                    }
+                    .then(
+                        if (!isVolumeExpanded) Modifier.testTag("volume_expand_button")
+                        else Modifier
                     )
             ) {
                 AnimatedContent(
@@ -269,19 +282,6 @@ fun NowPlayingBar(
                     label = "volumeVerticalCapsuleContent"
                 ) { expanded ->
                     if (!expanded) {
-                        LaunchedEffect(wasVolumeExpanded, isTvDevice) {
-                            if (wasVolumeExpanded) {
-                                wasVolumeExpanded = false
-                                isExpandedVolumeFocused = false
-                                if (isTvDevice && shouldRestoreCollapsedFocus) {
-                                    shouldRestoreCollapsedFocus = false
-                                    runCatching { collapsedVolumeFocusRequester.requestFocus() }
-                                } else {
-                                    shouldRestoreCollapsedFocus = false
-                                }
-                            }
-                        }
-
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -294,8 +294,8 @@ fun NowPlayingBar(
                         }
                     } else {
                         LaunchedEffect(isTvDevice) {
-                            wasVolumeExpanded = true
                             if (isTvDevice) {
+                                withFrameNanos { }
                                 runCatching { sliderFocusRequester.requestFocus() }
                             }
                         }
@@ -413,30 +413,32 @@ fun NowPlayingBar(
                     modifier = Modifier
                         .width(capsuleWidth)
                         .height(collapsedSize)
+                        .liquidGlassPressScale(
+                            interactionSource = expandInteraction,
+                            pressedScale = if (!isVolumeExpanded) 0.92f else 1f
+                        )
+                        .focusRequester(collapsedVolumeFocusRequester)
+                        .focusProperties {
+                            canFocus = !isVolumeExpanded
+                        }
+                        .tvFocusAppearance(
+                            shape = CircleShape,
+                            cornerRadius = 27.dp,
+                            focusedScale = 1.05f,
+                            showRing = !isVolumeExpanded
+                        )
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !isVolumeExpanded,
+                            interactionSource = expandInteraction,
+                            indication = null
+                        ) {
+                            interactionTick++
+                            isVolumeExpanded = true
+                        }
                         .then(
-                            if (!isVolumeExpanded) {
-                                Modifier
-                                    .liquidGlassPressScale(
-                                        interactionSource = expandInteraction,
-                                        pressedScale = 0.92f
-                                    )
-                                    .focusRequester(collapsedVolumeFocusRequester)
-                                    .tvFocusAppearance(
-                                        shape = CircleShape,
-                                        cornerRadius = 27.dp,
-                                        focusedScale = 1.05f
-                                    )
-                                    .clickable(
-                                        interactionSource = expandInteraction,
-                                        indication = androidx.compose.material3.ripple()
-                                    ) {
-                                        interactionTick++
-                                        isVolumeExpanded = true
-                                    }
-                                    .testTag("volume_expand_button")
-                            } else {
-                                Modifier
-                            }
+                            if (!isVolumeExpanded) Modifier.testTag("volume_expand_button")
+                            else Modifier
                         )
                 ) {
                     AnimatedContent(
@@ -448,19 +450,6 @@ fun NowPlayingBar(
                         label = "volumeCapsuleContent"
                     ) { expanded ->
                         if (!expanded) {
-                            LaunchedEffect(wasVolumeExpanded, isTvDevice) {
-                                if (wasVolumeExpanded) {
-                                    wasVolumeExpanded = false
-                                    isExpandedVolumeFocused = false
-                                    if (isTvDevice && shouldRestoreCollapsedFocus) {
-                                        shouldRestoreCollapsedFocus = false
-                                        runCatching { collapsedVolumeFocusRequester.requestFocus() }
-                                    } else {
-                                        shouldRestoreCollapsedFocus = false
-                                    }
-                                }
-                            }
-
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
@@ -473,8 +462,8 @@ fun NowPlayingBar(
                             }
                         } else {
                             LaunchedEffect(isTvDevice) {
-                                wasVolumeExpanded = true
                                 if (isTvDevice) {
+                                    withFrameNanos { }
                                     runCatching { sliderFocusRequester.requestFocus() }
                                 }
                             }
@@ -577,9 +566,10 @@ private fun MuteSpeakerButton(
             .size(46.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.90f)
             .tvFocusAppearance(shape = CircleShape, cornerRadius = 23.dp, focusedScale = 1.06f)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
+                indication = null,
                 onClick = onClick
             )
             .testTag("volume_mute_button"),
@@ -623,9 +613,10 @@ private fun PlayStopGlassCapsule(
             .widthIn(min = if (isTvLandscape) 136.dp else 116.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.955f)
             .tvFocusAppearance(shape = CircleShape, cornerRadius = 27.dp, focusedScale = 1.04f)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
+                indication = null,
                 onClick = onTogglePlayStop
             )
             .testTag("main_play_stop_button")
@@ -807,7 +798,9 @@ private fun MinimalVerticalVolumeBar(
             val fillHeight = (size.height * fraction).coerceAtLeast(0f)
             if (fillHeight > 0f) {
                 drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(glass.accentIce, glass.accentIndigo)),
+                    brush = Brush.verticalGradient(
+                        listOf(glass.controlAccent, glass.controlAccent.copy(alpha = 0.85f))
+                    ),
                     topLeft = Offset(leftX, size.height - fillHeight),
                     size = Size(barWidth, fillHeight),
                     cornerRadius = corner
@@ -833,7 +826,7 @@ private fun MinimalVerticalVolumeBar(
             drawRoundRect(
                 color = when {
                     isDragging && glass.isDark -> Color(0xB3000000)
-                    isDragging -> glass.accentIce
+                    isDragging -> glass.controlAccent
                     else -> Color(0x4D000000)
                 },
                 topLeft = thumbTopLeft,
@@ -993,7 +986,9 @@ private fun MinimalHorizontalVolumeBar(
             val fillWidth = (size.width * fraction).coerceAtLeast(0f)
             if (fillWidth > 0f) {
                 drawRoundRect(
-                    brush = Brush.horizontalGradient(listOf(glass.accentIce, glass.accentIndigo)),
+                    brush = Brush.horizontalGradient(
+                        listOf(glass.controlAccent, glass.controlAccent.copy(alpha = 0.85f))
+                    ),
                     topLeft = Offset(0f, topY),
                     size = Size(fillWidth, barHeight),
                     cornerRadius = corner
@@ -1019,7 +1014,7 @@ private fun MinimalHorizontalVolumeBar(
             drawRoundRect(
                 color = when {
                     isDragging && glass.isDark -> Color(0xB3000000)
-                    isDragging -> glass.accentIce
+                    isDragging -> glass.controlAccent
                     else -> Color(0x4D000000)
                 },
                 topLeft = thumbTopLeft,

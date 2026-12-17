@@ -96,7 +96,10 @@ class MainActivity : ComponentActivity() {
                 viewModel.setNotificationsEnabled(granted)
             }
 
-            HushToneTheme(themePreference = uiState.themePreference) {
+            HushToneTheme(
+                themePreference = uiState.themePreference,
+                noiseType = uiState.noiseType
+            ) {
                 HushToneScreen(
                     uiState = uiState,
                     dspEngine = viewModel.dspEngine,

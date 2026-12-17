@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -40,10 +41,8 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -59,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -246,6 +246,7 @@ fun Modifier.rightDrawerSwipeTarget(
  * with real-time blurred backdrop behind the drawer panel.
  * Menu order: Theme options (no heading) -> Notification -> Ambient -> User Guide.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun RightSideDrawerOverlay(
     controller: RightDrawerController,
@@ -267,6 +268,7 @@ fun RightSideDrawerOverlay(
     val density = LocalDensity.current
     val isTvDevice = rememberIsTvDevice()
     val drawerInitialFocusRequester = remember { FocusRequester() }
+    val notificationFocusRequester = remember { FocusRequester() }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val rootWidthPx = with(density) { maxWidth.toPx() }
@@ -381,42 +383,22 @@ fun RightSideDrawerOverlay(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .focusProperties {
+                                exit = {
+                                    if (isInteractiveOpen) FocusRequester.Cancel
+                                    else FocusRequester.Default
+                                }
+                            }
+                            .focusGroup()
                             .safeDrawingPadding()
                             .padding(horizontal = 20.dp, vertical = 16.dp)
                     ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Menu",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = glass.textPrimary
-                        )
-                        val closeInteraction = remember { MutableInteractionSource() }
-                        IconButton(
-                            onClick = { controller.close() },
-                            interactionSource = closeInteraction,
-                            modifier = Modifier
-                                .liquidGlassPressScale(interactionSource = closeInteraction, pressedScale = 0.90f)
-                                .tvFocusAppearance(
-                                    shape = CircleShape,
-                                    cornerRadius = 24.dp,
-                                    focusedScale = 1.06f
-                                )
-                                .clip(CircleShape)
-                                .background(glass.glassHighlightBottom)
-                                .border(1.dp, glass.glassBorder, CircleShape)
-                                .testTag("drawer_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_close_menu),
-                                tint = glass.textPrimary
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Menu",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = glass.textPrimary,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -431,7 +413,9 @@ fun RightSideDrawerOverlay(
                         ThemeSwitcherSection(
                             themePreference = themePreference,
                             onSelectTheme = onSelectTheme,
-                            initialFocusRequester = drawerInitialFocusRequester
+                            initialFocusRequester = drawerInitialFocusRequester,
+                            upFocusRequester = FocusRequester.Cancel,
+                            downFocusRequester = notificationFocusRequester
                         )
 
                         // 2. Notification
@@ -440,7 +424,13 @@ fun RightSideDrawerOverlay(
                             label = "Notification",
                             checked = notificationsEnabled,
                             onCheckedChange = onToggleNotifications,
-                            toggleTestTag = "drawer_notification_toggle"
+                            toggleTestTag = "drawer_notification_toggle",
+                            modifier = Modifier
+                                .focusRequester(notificationFocusRequester)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                }
                         )
 
                         // 3. Ambient
@@ -449,7 +439,11 @@ fun RightSideDrawerOverlay(
                             label = "Ambient",
                             checked = ambientEnabled,
                             onCheckedChange = onToggleAmbient,
-                            toggleTestTag = "drawer_ambient_toggle"
+                            toggleTestTag = "drawer_ambient_toggle",
+                            modifier = Modifier.focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                         )
 
                         // 4. User Guide
@@ -457,13 +451,22 @@ fun RightSideDrawerOverlay(
                             onClick = {
                                 controller.close()
                                 onOpenUserGuide()
+                            },
+                            modifier = Modifier.focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
                             }
                         )
 
                         // 5. Check for Updates (GitHub Releases)
                         CheckUpdatesMenuButton(
                             updateState = updateState,
-                            onClick = onCheckForUpdates
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier.focusProperties {
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                            }
                         )
                     }
                 }
@@ -473,11 +476,14 @@ fun RightSideDrawerOverlay(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ThemeSwitcherSection(
     themePreference: ThemePreference,
     onSelectTheme: (ThemePreference) -> Unit,
-    initialFocusRequester: FocusRequester? = null
+    initialFocusRequester: FocusRequester? = null,
+    upFocusRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null
 ) {
     val glass = LocalLiquidGlass.current
     val themeController = rememberSlidingSelectorController()
@@ -487,8 +493,8 @@ private fun ThemeSwitcherSection(
         controller = themeController,
         cornerRadius = 14.dp,
         selectedIndex = selectedThemeIndex,
-        selectedFillColor = glass.accentIce.copy(alpha = 0.2f),
-        selectedBorderColor = glass.accentIce,
+        selectedFillColor = glass.controlAccent.copy(alpha = 0.2f),
+        selectedBorderColor = glass.controlAccent,
         selectedBorderWidth = 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -511,6 +517,11 @@ private fun ThemeSwitcherSection(
                             Modifier
                         }
                     )
+                    .focusProperties {
+                        left = FocusRequester.Cancel
+                        if (upFocusRequester != null) up = upFocusRequester
+                        if (downFocusRequester != null) down = downFocusRequester
+                    }
                     .testTag("theme_option_system")
             )
             ThemeOptionButton(
@@ -521,6 +532,10 @@ private fun ThemeSwitcherSection(
                 modifier = Modifier
                     .weight(1f)
                     .slidingSelectorItem(themeController, 1)
+                    .focusProperties {
+                        if (upFocusRequester != null) up = upFocusRequester
+                        if (downFocusRequester != null) down = downFocusRequester
+                    }
                     .testTag("theme_option_dark")
             )
             ThemeOptionButton(
@@ -531,6 +546,11 @@ private fun ThemeSwitcherSection(
                 modifier = Modifier
                     .weight(1f)
                     .slidingSelectorItem(themeController, 2)
+                    .focusProperties {
+                        right = FocusRequester.Cancel
+                        if (upFocusRequester != null) up = upFocusRequester
+                        if (downFocusRequester != null) down = downFocusRequester
+                    }
                     .testTag("theme_option_light")
             )
         }
@@ -580,7 +600,7 @@ private fun ThemeOptionButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) glass.accentIce else glass.textSecondary,
+            tint = if (selected) glass.controlAccent else glass.textSecondary,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -599,7 +619,8 @@ private fun DrawerToggleRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    toggleTestTag: String
+    toggleTestTag: String,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
     val shape = RoundedCornerShape(20.dp)
@@ -607,7 +628,7 @@ private fun DrawerToggleRow(
     val interactionSource = remember { MutableInteractionSource() }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.975f)
@@ -630,7 +651,7 @@ private fun DrawerToggleRow(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = glass.accentIce,
+                tint = glass.controlAccent,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -645,8 +666,8 @@ private fun DrawerToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = glass.onAccent,
-                checkedTrackColor = glass.accentIce,
+                checkedThumbColor = glass.onControlAccent,
+                checkedTrackColor = glass.controlAccent,
                 uncheckedThumbColor = glass.textSecondary,
                 uncheckedTrackColor = glass.contentInnerWell,
                 uncheckedBorderColor = glass.glassBorder
@@ -660,7 +681,8 @@ private fun DrawerToggleRow(
 
 @Composable
 private fun UserGuideMenuButton(
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
     val shape = CircleShape
@@ -668,7 +690,7 @@ private fun UserGuideMenuButton(
     val interactionSource = remember { MutableInteractionSource() }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.97f)
@@ -688,7 +710,7 @@ private fun UserGuideMenuButton(
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.MenuBook,
             contentDescription = "User Guide",
-            tint = glass.accentIce,
+            tint = glass.controlAccent,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.width(10.dp))
@@ -710,7 +732,8 @@ private fun UserGuideMenuButton(
 @Composable
 private fun CheckUpdatesMenuButton(
     updateState: UpdateUiState,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
     val shape = RoundedCornerShape(20.dp)
@@ -739,7 +762,7 @@ private fun CheckUpdatesMenuButton(
         updateState is UpdateUiState.ReadyToInstall
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.97f)
@@ -748,7 +771,7 @@ private fun CheckUpdatesMenuButton(
             .background(drawerCardBg)
             .border(
                 width = 1.dp,
-                color = if (hasUpdateReady) glass.accentIce else glass.glassBorder,
+                color = if (hasUpdateReady) glass.controlAccent else glass.glassBorder,
                 shape = shape
             )
             .clickable(
@@ -763,14 +786,14 @@ private fun CheckUpdatesMenuButton(
         if (updateState is UpdateUiState.Checking) {
             CircularProgressIndicator(
                 strokeWidth = 2.dp,
-                color = glass.accentIce,
+                color = glass.controlAccent,
                 modifier = Modifier.size(20.dp)
             )
         } else {
             Icon(
                 imageVector = Icons.Outlined.SystemUpdate,
                 contentDescription = stringResource(R.string.update_menu_title),
-                tint = glass.accentIce,
+                tint = glass.controlAccent,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -798,10 +821,10 @@ private fun CheckUpdatesMenuButton(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (hasUpdateReady) glass.accentIce else glass.contentInnerWell)
+                    .background(if (hasUpdateReady) glass.controlAccent else glass.contentInnerWell)
                     .border(
                         width = 1.dp,
-                        color = if (hasUpdateReady) glass.accentIce else glass.glassBorder,
+                        color = if (hasUpdateReady) glass.controlAccent else glass.glassBorder,
                         shape = CircleShape
                     )
                     .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -810,7 +833,7 @@ private fun CheckUpdatesMenuButton(
                     text = statusBadge,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (hasUpdateReady) glass.onAccent else glass.textSecondary,
+                    color = if (hasUpdateReady) glass.onControlAccent else glass.textSecondary,
                     maxLines = 1
                 )
             }

@@ -4,7 +4,6 @@
     <string name="notif_channel_description">Background ambient noise playback control</string>
     <string name="notif_action_stop">Stop</string>
     <string name="notif_swipe_to_stop">Swipe to stop</string>
-    <string name="cd_close_menu">Close side menu</string>
     <string name="cd_open_menu">Open side menu</string>
     <string name="cd_play_pause">Play or stop noise</string>
     <string name="cd_volume_icon">Master volume</string>
@@ -42,4 +41,12 @@
     <string name="update_error_detail">Detail: %1$s</string>
     <string name="update_retry">Retry</string>
     <string name="update_close">Close</string>
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_edit_cd">Ketik waktu kustom langsung</string>
+    <string name="sleep_timer_slider_cd">Slider durasi sleep timer dari Off sampai 12 jam</string>
+    <string name="custom_timer_hours_label">Jam</string>
+    <string name="custom_timer_minutes_label">Menit</string>
+    <string name="custom_timer_seconds_label">Detik</string>
+    <string name="custom_timer_error_max">Maksimal durasi 12 jam (12h 00m)</string>
 </resources>

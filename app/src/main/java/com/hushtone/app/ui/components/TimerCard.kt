@@ -1,32 +1,36 @@
 package com.hushtone.app.ui.components
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +38,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,64 +51,93 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hushtone.app.R
+import com.hushtone.app.model.SLEEP_TIMER_MAX_SECONDS
+import com.hushtone.app.model.SLEEP_TIMER_PRESET_15M_MS
+import com.hushtone.app.model.SLEEP_TIMER_PRESET_1H_MS
+import com.hushtone.app.model.SLEEP_TIMER_PRESET_2H_MS
+import com.hushtone.app.model.SLEEP_TIMER_PRESET_30M_MS
+import com.hushtone.app.model.SLEEP_TIMER_SLIDER_STOPS_MS
 import com.hushtone.app.model.TimerState
+import com.hushtone.app.model.formatCompactSleepTimerDuration
+import com.hushtone.app.model.sleepTimerDurationToFraction
+import com.hushtone.app.model.sleepTimerFractionToStopIndex
+import com.hushtone.app.model.sleepTimerNextStopMs
+import com.hushtone.app.model.sleepTimerPrevStopMs
 import com.hushtone.app.ui.theme.ContentSurfaceCard
 import com.hushtone.app.ui.theme.LocalLiquidGlass
 import com.hushtone.app.ui.theme.LocalTvFocusHost
 import com.hushtone.app.ui.theme.MonoNumericStyle
 import com.hushtone.app.ui.theme.SlidingFocusOverlayContainer
 import com.hushtone.app.ui.theme.liquidGlassPressScale
+import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.rememberSlidingSelectorController
 import com.hushtone.app.ui.theme.slidingSelectorItem
 import com.hushtone.app.ui.theme.tvFocusAppearance
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
-private const val PRESET_15M_MS = 15L * 60_000L
-private const val PRESET_30M_MS = 30L * 60_000L
-private const val PRESET_1H_MS = 60L * 60_000L
-private const val MAX_CUSTOM_MINUTES = 720L
-
-private enum class TimerInputColumn {
+private enum class InlineEditField {
     HOURS,
     MINUTES
 }
+
+private val MAJOR_SLIDER_STOP_LABELS = listOf(
+    0 to "0",
+    3 to "15m",
+    6 to "1h",
+    9 to "5h",
+    12 to "12h"
+)
 
 @Composable
 fun TimerCard(
@@ -113,123 +145,164 @@ fun TimerCard(
     onPresetTap: (Long) -> Unit,
     onStartCustomTimer: (Long) -> Unit,
     onCancelTimer: () -> Unit,
+    onSliderTouchActive: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val isTvDevice = rememberIsTvDevice()
 
-    var showCustomPanel by rememberSaveable { mutableStateOf(false) }
-    var hourInput by rememberSaveable { mutableStateOf("") }
-    var minuteInput by rememberSaveable { mutableStateOf("") }
-    var activeColumn by rememberSaveable { mutableStateOf(TimerInputColumn.MINUTES) }
-    var pendingFocusColumn by remember { mutableStateOf<TimerInputColumn?>(null) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubStopIndex by remember { mutableIntStateOf(0) }
 
-    var transitionHmsOverride by remember { mutableStateOf<String?>(null) }
-    var setTransitionToken by remember { mutableIntStateOf(0) }
-    var clearAnimHours by remember { mutableStateOf<String?>(null) }
-    var clearAnimMinutes by remember { mutableStateOf<String?>(null) }
-    var clearTransitionToken by remember { mutableIntStateOf(0) }
+    var isInlineEditing by rememberSaveable { mutableStateOf(false) }
+    var hoursInput by rememberSaveable { mutableStateOf("") }
+    var minutesInput by rememberSaveable { mutableStateOf("") }
+    var shakeTriggerToken by remember { mutableIntStateOf(0) }
+    var pendingFocusField by remember { mutableStateOf<InlineEditField?>(null) }
 
     val hoursFocusRequester = remember { FocusRequester() }
     val minutesFocusRequester = remember { FocusRequester() }
-
-    val parsedHours = hourInput.toLongOrNull() ?: 0L
-    val parsedMinutes = minuteInput.toLongOrNull() ?: 0L
-    val totalMinutesRaw = parsedHours * 60L + parsedMinutes
-    val isOverLimit = showCustomPanel && totalMinutesRaw > MAX_CUSTOM_MINUTES
-    val canStartCustom = showCustomPanel && totalMinutesRaw in 1L..MAX_CUSTOM_MINUTES
-
-    val errorColor = Color(0xFFF87171)
     val shakeOffset = remember { Animatable(0f) }
 
-    fun cancelClearRoll() {
-        clearAnimHours = null
-        clearAnimMinutes = null
-    }
+    val parsedHours = hoursInput.toLongOrNull() ?: 0L
+    val parsedMinutes = minutesInput.toLongOrNull() ?: 0L
+    val editedTotalMinutes = parsedHours * 60L + parsedMinutes
+    val isOverLimit = isInlineEditing && editedTotalMinutes > (12L * 60L)
+    val isInlineError = isOverLimit
+    val errorColor = Color(0xFFF87171)
 
-    fun enterInlineEdit(targetColumn: TimerInputColumn, prefillFromActiveTimer: Boolean) {
-        cancelClearRoll()
-        transitionHmsOverride = null
-        if (!showCustomPanel) {
-            if (prefillFromActiveTimer && timerState.isConfigured && timerState.remainingMs > 0L) {
-                val totalMins = ((timerState.remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-                val hrs = (totalMins / 60L).coerceAtMost(99L)
-                val mins = totalMins % 60L
-                hourInput = if (hrs > 0L) hrs.toString() else ""
-                minuteInput = mins.toString()
-            } else {
-                hourInput = ""
-                minuteInput = ""
-            }
-        }
-        activeColumn = targetColumn
-        showCustomPanel = true
-        pendingFocusColumn = targetColumn
-    }
-
-    fun submitCustomTimer() {
-        if (canStartCustom) {
-            cancelClearRoll()
-            val convertedMs = totalMinutesRaw * 60_000L
-            val preHours = (hourInput.toIntOrNull() ?: 0).toString().padStart(2, '0')
-            val preMinutes = (minuteInput.toIntOrNull() ?: 0).toString().padStart(2, '0')
-            val preFormatted = "$preHours:$preMinutes:00"
-            val convertedFormatted = formatCountdownHms(convertedMs)
-            transitionHmsOverride = if (preFormatted != convertedFormatted) preFormatted else "00:00:00"
-            setTransitionToken++
-
-            keyboardController?.hide()
-            onStartCustomTimer(convertedMs)
-            showCustomPanel = false
-            hourInput = ""
-            minuteInput = ""
-            pendingFocusColumn = null
-        }
-    }
-
-    LaunchedEffect(setTransitionToken) {
-        if (setTransitionToken > 0) {
-            withFrameNanos { }
-            transitionHmsOverride = null
-        }
-    }
-
-    LaunchedEffect(clearTransitionToken) {
-        if (clearTransitionToken > 0) {
-            withFrameNanos { }
-            clearAnimHours = "00"
-            clearAnimMinutes = "00"
-            delay(360L)
-            clearAnimHours = null
-            clearAnimMinutes = null
-            pendingFocusColumn = activeColumn
-        }
-    }
-
-    LaunchedEffect(showCustomPanel, pendingFocusColumn) {
-        val target = pendingFocusColumn
-        if (showCustomPanel && target != null) {
-            runCatching {
-                when (target) {
-                    TimerInputColumn.HOURS -> hoursFocusRequester.requestFocus()
-                    TimerInputColumn.MINUTES -> minutesFocusRequester.requestFocus()
-                }
-            }
-            keyboardController?.show()
-            pendingFocusColumn = null
-        }
-    }
-
-    LaunchedEffect(isOverLimit, hourInput, minuteInput) {
+    LaunchedEffect(isOverLimit) {
         if (isOverLimit) {
+            shakeTriggerToken++
+        }
+    }
+
+    LaunchedEffect(shakeTriggerToken) {
+        if (shakeTriggerToken > 0) {
             shakeOffset.snapTo(0f)
-            val deltas = listOf(-14f, 14f, -10f, 10f, -6f, 6f, 0f)
+            val deltas = listOf(-12f, 12f, -8f, 8f, -5f, 5f, 0f)
             deltas.forEach { target ->
                 shakeOffset.animateTo(
                     targetValue = target,
-                    animationSpec = tween(durationMillis = 42)
+                    animationSpec = tween(durationMillis = 36)
                 )
             }
+        }
+    }
+
+    LaunchedEffect(isInlineEditing, pendingFocusField) {
+        val target = pendingFocusField
+        if (isInlineEditing && target != null) {
+            val requester = when (target) {
+                InlineEditField.HOURS -> hoursFocusRequester
+                InlineEditField.MINUTES -> minutesFocusRequester
+            }
+            runCatching { requester.requestFocus() }
+            if (!isTvDevice) {
+                keyboardController?.show()
+            }
+            pendingFocusField = null
+        }
+    }
+
+    fun exitInlineEditing() {
+        isInlineEditing = false
+        shakeTriggerToken = 0
+        pendingFocusField = null
+        keyboardController?.hide()
+    }
+
+    fun enterInlineEditing(initialField: InlineEditField = InlineEditField.HOURS) {
+        shakeTriggerToken = 0
+        if (timerState.isConfigured && timerState.remainingMs > 0L) {
+            val totalMins = ((timerState.remainingMs + 59_999L) / 60_000L)
+                .coerceIn(1L, 12L * 60L)
+            val hrs = totalMins / 60L
+            val mins = totalMins % 60L
+            hoursInput = if (hrs > 0L) hrs.toString() else ""
+            minutesInput = if (mins > 0L) mins.toString() else ""
+        } else {
+            hoursInput = ""
+            minutesInput = ""
+        }
+        isInlineEditing = true
+        pendingFocusField = initialField
+    }
+
+    fun submitInlineEditing() {
+        when {
+            editedTotalMinutes > (12L * 60L) -> {
+                shakeTriggerToken++
+            }
+            editedTotalMinutes <= 0L -> {
+                exitInlineEditing()
+            }
+            else -> {
+                val targetMs = editedTotalMinutes * 60_000L
+                exitInlineEditing()
+                onStartCustomTimer(targetMs)
+            }
+        }
+    }
+
+    BackHandler(enabled = isInlineEditing) {
+        exitInlineEditing()
+    }
+
+    val scrubMs = SLEEP_TIMER_SLIDER_STOPS_MS.getOrElse(scrubStopIndex) { 0L }
+    val displayedDurationMs = if (isScrubbing) {
+        scrubMs
+    } else if (timerState.isConfigured) {
+        timerState.remainingMs
+    } else {
+        0L
+    }
+
+    val isDisplayedActive = if (isScrubbing) {
+        scrubMs > 0L
+    } else {
+        timerState.isConfigured && timerState.remainingMs > 0L
+    }
+
+    val displayedText = formatCompactSleepTimerDuration(displayedDurationMs)
+
+    val durationTextColor by animateColorAsState(
+        targetValue = when {
+            isScrubbing && scrubMs > 0L -> glass.controlAccent
+            timerState.isCounting -> glass.controlAccent
+            isDisplayedActive -> glass.textPrimary
+            else -> glass.textMuted
+        },
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "sleepTimerReadoutColor"
+    )
+
+    val sliderFraction = if (isScrubbing) {
+        (scrubStopIndex.toFloat() / SLEEP_TIMER_SLIDER_STOPS_MS.lastIndex.toFloat()).coerceIn(0f, 1f)
+    } else if (timerState.isConfigured) {
+        sleepTimerDurationToFraction(timerState.remainingMs)
+    } else {
+        0f
+    }
+
+    val selectedPresetIndex: Int? = if (isScrubbing) {
+        when (scrubMs) {
+            0L -> 0
+            SLEEP_TIMER_PRESET_15M_MS -> 1
+            SLEEP_TIMER_PRESET_30M_MS -> 2
+            SLEEP_TIMER_PRESET_1H_MS -> 3
+            SLEEP_TIMER_PRESET_2H_MS -> 4
+            else -> null
+        }
+    } else {
+        when {
+            !timerState.isConfigured -> 0
+            timerState.activePresetMs == SLEEP_TIMER_PRESET_15M_MS -> 1
+            timerState.activePresetMs == SLEEP_TIMER_PRESET_30M_MS -> 2
+            timerState.activePresetMs == SLEEP_TIMER_PRESET_1H_MS -> 3
+            timerState.activePresetMs == SLEEP_TIMER_PRESET_2H_MS -> 4
+            else -> null
         }
     }
 
@@ -244,214 +317,269 @@ fun TimerCard(
                 .padding(18.dp)
         ) {
             Text(
-                text = "Sleep Timer",
+                text = stringResource(R.string.sleep_timer_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = glass.textPrimary
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            val isClockVisible = timerState.isConfigured || showCustomPanel
-            val isCustomEditing = showCustomPanel
-            val isCustomError = isCustomEditing && isOverLimit
-            val clockTextColor by animateColorAsState(
-                targetValue = when {
-                    isCustomError -> errorColor
-                    isCustomEditing -> if (canStartCustom) glass.textPrimary else glass.textMuted
-                    timerState.isCounting -> glass.accentIce
-                    timerState.isConfigured -> glass.textPrimary
-                    else -> glass.textMuted
+            // Top-left active duration readout OR direct inline Jam & Menit inputs
+            AnimatedContent(
+                targetState = isInlineEditing,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing)) using
+                        SizeTransform(clip = false)
                 },
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "timerClockTextColor"
-            )
-            val clockBorderColor by animateColorAsState(
-                targetValue = when {
-                    isCustomError -> errorColor
-                    !isCustomEditing && timerState.isCounting -> glass.accentIce.copy(alpha = 0.65f)
-                    isCustomEditing -> glass.glassBorderActive.copy(alpha = 0.55f)
-                    else -> glass.glassBorder
-                },
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "timerClockBorderColor"
-            )
-            val clockProgress = when {
-                isCustomError -> 1f
-                isCustomEditing -> if (canStartCustom) 1f else 0f
-                timerState.isConfigured && timerState.totalDurationMs > 0L ->
-                    (timerState.remainingMs.toFloat() / timerState.totalDurationMs.toFloat()).coerceIn(0f, 1f)
-                else -> 0f
-            }
-
-            // Unified Countdown Display + Direct Inline Hour/Minute Edit Box
-            AnimatedVisibility(
-                visible = isClockVisible,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
+                label = "sleepTimerHeaderMode"
+            ) { editing ->
+                if (editing) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer { translationX = shakeOffset.value }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(glass.contentInnerWell)
-                            .border(
-                                width = if (isCustomError) 1.4.dp else 1.dp,
-                                color = clockBorderColor,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                            .testTag("timer_display_box"),
-                        contentAlignment = Alignment.Center
+                            .testTag("timer_inline_editor"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (isCustomEditing) {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    InlineHourMinuteEditor(
-                                        hourInput = hourInput,
-                                        minuteInput = minuteInput,
-                                        clearAnimHours = clearAnimHours,
-                                        clearAnimMinutes = clearAnimMinutes,
-                                        activeColumn = activeColumn,
-                                        isError = isCustomError,
-                                        errorColor = errorColor,
-                                        hoursFocusRequester = hoursFocusRequester,
-                                        minutesFocusRequester = minutesFocusRequester,
-                                        onSelectColumn = { column ->
-                                            cancelClearRoll()
-                                            activeColumn = column
-                                            pendingFocusColumn = column
-                                        },
-                                        onFocusColumnChanged = { column ->
-                                            activeColumn = column
-                                        },
-                                        onHourChange = { raw ->
-                                            cancelClearRoll()
-                                            hourInput = raw.filter { it.isDigit() }.take(2)
-                                        },
-                                        onMinuteChange = { raw ->
-                                            cancelClearRoll()
-                                            minuteInput = raw.filter { it.isDigit() }.take(3)
-                                        },
-                                        onSubmit = { submitCustomTimer() },
-                                        modifier = Modifier.align(Alignment.Center)
-                                    )
-
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = hourInput.isNotEmpty() || minuteInput.isNotEmpty(),
-                                        enter = fadeIn(animationSpec = tween(160)) + scaleIn(initialScale = 0.8f),
-                                        exit = fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.8f),
-                                        modifier = Modifier.align(Alignment.CenterEnd)
-                                    ) {
-                                        val clearInteraction = remember { MutableInteractionSource() }
-                                        Box(
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .size(28.dp)
-                                                .liquidGlassPressScale(interactionSource = clearInteraction, pressedScale = 0.88f)
-                                                .tvFocusAppearance(shape = CircleShape, cornerRadius = 14.dp, focusedScale = 1.08f)
-                                                .clip(CircleShape)
-                                                .background(glass.contentSurface.copy(alpha = 0.72f))
-                                                .border(1.dp, glass.glassBorder, CircleShape)
-                                                .clickable(
-                                                    interactionSource = clearInteraction,
-                                                    indication = androidx.compose.material3.ripple()
-                                                ) {
-                                                    val prevH = hourInput.ifEmpty { "00" }.padStart(2, '0')
-                                                    val prevM = minuteInput.ifEmpty { "00" }.padStart(2, '0')
-                                                    hourInput = ""
-                                                    minuteInput = ""
-                                                    if (prevH != "00" || prevM != "00") {
-                                                        clearAnimHours = prevH
-                                                        clearAnimMinutes = prevM
-                                                        clearTransitionToken++
-                                                    } else {
-                                                        pendingFocusColumn = activeColumn
-                                                    }
-                                                }
-                                                .testTag("timer_clear_button"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Clear custom timer",
-                                                tint = glass.textSecondary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                TapToEditCountdownDisplay(
-                                    formattedTime = transitionHmsOverride ?: formatCountdownHms(timerState.remainingMs),
-                                    color = clockTextColor,
-                                    onTapHours = { enterInlineEdit(TimerInputColumn.HOURS, prefillFromActiveTimer = true) },
-                                    onTapMinutes = { enterInlineEdit(TimerInputColumn.MINUTES, prefillFromActiveTimer = true) }
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            val fillColor by animateColorAsState(
-                                targetValue = when {
-                                    isCustomError -> errorColor
-                                    !isCustomEditing && timerState.isCounting -> glass.accentIce
-                                    else -> glass.textSecondary
+                            InlineDurationUnitField(
+                                value = hoursInput,
+                                unitSuffix = "h",
+                                contentDesc = stringResource(R.string.custom_timer_hours_label),
+                                isError = isInlineError,
+                                errorColor = errorColor,
+                                focusRequester = hoursFocusRequester,
+                                imeAction = ImeAction.Done,
+                                testTag = "timer_inline_hours_input",
+                                onValueChange = { raw ->
+                                    hoursInput = raw.filter { it.isDigit() }.take(2)
                                 },
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                                label = "timerProgressFillColor"
-                            )
-                            val trackColor = glass.glassBorder
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                            ) {
-                                val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                                drawRoundRect(
-                                    color = trackColor,
-                                    topLeft = Offset.Zero,
-                                    size = size,
-                                    cornerRadius = corner
-                                )
-                                val fillWidth = (size.width * clockProgress).coerceIn(0f, size.width)
-                                if (fillWidth > 0f) {
-                                    drawRoundRect(
-                                        color = fillColor,
-                                        topLeft = Offset.Zero,
-                                        size = Size(fillWidth, size.height),
-                                        cornerRadius = corner
-                                    )
+                                onImeAction = {
+                                    submitInlineEditing()
+                                },
+                                onTap = {
+                                    pendingFocusField = InlineEditField.HOURS
                                 }
-                            }
+                            )
+
+                            InlineDurationUnitField(
+                                value = minutesInput,
+                                unitSuffix = "m",
+                                contentDesc = stringResource(R.string.custom_timer_minutes_label),
+                                isError = isInlineError,
+                                errorColor = errorColor,
+                                focusRequester = minutesFocusRequester,
+                                imeAction = ImeAction.Done,
+                                testTag = "timer_inline_minutes_input",
+                                onValueChange = { raw ->
+                                    minutesInput = raw.filter { it.isDigit() }.take(2)
+                                },
+                                onImeAction = {
+                                    submitInlineEditing()
+                                },
+                                onTap = {
+                                    pendingFocusField = InlineEditField.MINUTES
+                                }
+                            )
+                        }
+
+                        val closeInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(32.dp)
+                                .liquidGlassPressScale(interactionSource = closeInteraction, pressedScale = 0.90f)
+                                .tvFocusAppearance(shape = CircleShape, cornerRadius = 16.dp)
+                                .clip(CircleShape)
+                                .background(glass.contentInnerWell)
+                                .border(1.dp, glass.glassBorder, CircleShape)
+                                .clickable(
+                                    interactionSource = closeInteraction,
+                                    indication = null
+                                ) {
+                                    exitInlineEditing()
+                                }
+                                .testTag("timer_inline_cancel_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.update_close),
+                                tint = glass.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
+                } else {
+                    val editInteraction = remember { MutableInteractionSource() }
+                    val editContentDesc = stringResource(R.string.sleep_timer_edit_cd)
+                    val latestDisplayedText by rememberUpdatedState(displayedText)
+                    var readoutTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    val defaultFieldForText: (String) -> InlineEditField = { text ->
+                        if (text.contains('h')) InlineEditField.HOURS else InlineEditField.MINUTES
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .liquidGlassPressScale(interactionSource = editInteraction, pressedScale = 0.97f)
+                            .tvFocusAppearance(shape = RoundedCornerShape(14.dp), cornerRadius = 14.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = { offset ->
+                                        val press = PressInteraction.Press(offset)
+                                        editInteraction.emit(press)
+                                        val released = tryAwaitRelease()
+                                        editInteraction.emit(
+                                            if (released) PressInteraction.Release(press)
+                                            else PressInteraction.Cancel(press)
+                                        )
+                                    },
+                                    onTap = { offset ->
+                                        val text = latestDisplayedText
+                                        val hIndex = text.indexOf('h')
+                                        val targetField = if (hIndex >= 0) {
+                                            val layout = readoutTextLayout
+                                            if (layout != null && hIndex + 2 < text.length) {
+                                                val hEnd = layout.getBoundingBox(hIndex).right
+                                                val mStart = layout.getBoundingBox(hIndex + 2).left
+                                                val splitX = (hEnd + mStart) * 0.5f
+                                                if (offset.x <= splitX) InlineEditField.HOURS else InlineEditField.MINUTES
+                                            } else if (layout != null && hIndex < text.length) {
+                                                val hEnd = layout.getBoundingBox(hIndex).right
+                                                if (offset.x <= hEnd) InlineEditField.HOURS else InlineEditField.MINUTES
+                                            } else {
+                                                InlineEditField.HOURS
+                                            }
+                                        } else {
+                                            InlineEditField.MINUTES
+                                        }
+                                        enterInlineEditing(targetField)
+                                    }
+                                )
+                            }
+                            .onKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                                        event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_ENTER ||
+                                        event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER)
+                                ) {
+                                    enterInlineEditing(defaultFieldForText(latestDisplayedText))
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .focusable(interactionSource = editInteraction)
+                            .semantics {
+                                contentDescription = "$editContentDesc: $displayedText"
+                                onClick(label = editContentDesc) {
+                                    enterInlineEditing(defaultFieldForText(latestDisplayedText))
+                                    true
+                                }
+                            }
+                            .padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
+                            .testTag("timer_edit_trigger"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = displayedText,
+                            style = MaterialTheme.typography.headlineLarge.merge(MonoNumericStyle).copy(
+                                fontSize = 32.sp,
+                                lineHeight = 38.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = durationTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { readoutTextLayout = it },
+                            modifier = Modifier.testTag("timer_duration_display")
+                        )
+                    }
                 }
             }
 
-            // Single Row: Off | 15m | 30m | 1h | Custom
-            val timerSelectorController = rememberSlidingSelectorController()
-            val selectedTimerIndex = when {
-                showCustomPanel || (timerState.isConfigured && timerState.activePresetMs == null) -> 4
-                !timerState.isConfigured -> 0
-                timerState.activePresetMs == PRESET_15M_MS -> 1
-                timerState.activePresetMs == PRESET_30M_MS -> 2
-                timerState.activePresetMs == PRESET_1H_MS -> 3
-                else -> 0
+            AnimatedVisibility(
+                visible = isInlineError,
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
+            ) {
+                Text(
+                    text = stringResource(R.string.custom_timer_error_max),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = errorColor,
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .testTag("timer_inline_error_text")
+                )
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 13-Stop Horizontal Scrub Slider (Off, 5m, 10m, 15m, 30m, 45m, 1h, 2h, 3h, 5h, 8h, 10h, 12h)
+            SleepTimerScrubSlider(
+                fraction = sliderFraction,
+                isActive = isDisplayedActive,
+                isScrubbing = isScrubbing,
+                currentRemainingMs = displayedDurationMs,
+                onScrubStart = { startStopIdx ->
+                    if (isInlineEditing) exitInlineEditing()
+                    isScrubbing = true
+                    scrubStopIndex = startStopIdx
+                    val targetMs = SLEEP_TIMER_SLIDER_STOPS_MS.getOrElse(startStopIdx) { 0L }
+                    if (targetMs <= 0L) {
+                        onCancelTimer()
+                    } else {
+                        onStartCustomTimer(targetMs)
+                    }
+                },
+                onScrubChange = { nextStopIdx ->
+                    scrubStopIndex = nextStopIdx
+                    val targetMs = SLEEP_TIMER_SLIDER_STOPS_MS.getOrElse(nextStopIdx) { 0L }
+                    if (targetMs <= 0L) {
+                        onCancelTimer()
+                    } else {
+                        onStartCustomTimer(targetMs)
+                    }
+                },
+                onScrubEnd = { finalStopIdx ->
+                    isScrubbing = false
+                    val targetMs = SLEEP_TIMER_SLIDER_STOPS_MS.getOrElse(finalStopIdx) { 0L }
+                    if (targetMs <= 0L) {
+                        onCancelTimer()
+                    } else {
+                        onStartCustomTimer(targetMs)
+                    }
+                },
+                onDiscreteSeekMs = { targetMs ->
+                    if (isInlineEditing) exitInlineEditing()
+                    if (targetMs <= 0L) {
+                        onCancelTimer()
+                    } else {
+                        onStartCustomTimer(targetMs)
+                    }
+                },
+                onSliderTouchActive = onSliderTouchActive
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Quick Preset Chips: Off | 15m | 30m | 1h | 2h
+            val timerSelectorController = rememberSlidingSelectorController()
             SlidingFocusOverlayContainer(
                 controller = timerSelectorController,
                 cornerRadius = 24.dp,
-                selectedIndex = selectedTimerIndex,
-                selectedFillColor = glass.accentIce.copy(alpha = 0.18f),
-                selectedBorderColor = glass.accentIce,
+                selectedIndex = selectedPresetIndex,
+                selectedFillColor = glass.controlAccent.copy(alpha = 0.18f),
+                selectedBorderColor = glass.controlAccent,
                 selectedBorderWidth = 1.4.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -459,657 +587,561 @@ fun TimerCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TimerPill(
-                        label = "Off",
-                        isSelected = selectedTimerIndex == 0,
+                    TimerPresetChip(
+                        label = stringResource(R.string.sleep_timer_off),
+                        isSelected = selectedPresetIndex == 0,
                         onClick = {
-                            keyboardController?.hide()
-                            cancelClearRoll()
-                            transitionHmsOverride = null
-                            showCustomPanel = false
-                            hourInput = ""
-                            minuteInput = ""
-                            pendingFocusColumn = null
+                            if (isInlineEditing) exitInlineEditing()
+                            isScrubbing = false
                             onCancelTimer()
                         },
                         modifier = Modifier
-                            .weight(0.9f)
+                            .weight(1f)
                             .slidingSelectorItem(timerSelectorController, 0)
                             .testTag("timer_off_button")
                     )
-                    TimerPill(
+                    TimerPresetChip(
                         label = "15m",
-                        isSelected = selectedTimerIndex == 1,
+                        isSelected = selectedPresetIndex == 1,
                         onClick = {
-                            keyboardController?.hide()
-                            cancelClearRoll()
-                            transitionHmsOverride = null
-                            showCustomPanel = false
-                            hourInput = ""
-                            minuteInput = ""
-                            pendingFocusColumn = null
-                            onPresetTap(PRESET_15M_MS)
+                            if (isInlineEditing) exitInlineEditing()
+                            isScrubbing = false
+                            onPresetTap(SLEEP_TIMER_PRESET_15M_MS)
                         },
                         modifier = Modifier
-                            .weight(0.95f)
+                            .weight(1f)
                             .slidingSelectorItem(timerSelectorController, 1)
                             .testTag("timer_preset_15m")
                     )
-                    TimerPill(
+                    TimerPresetChip(
                         label = "30m",
-                        isSelected = selectedTimerIndex == 2,
+                        isSelected = selectedPresetIndex == 2,
                         onClick = {
-                            keyboardController?.hide()
-                            cancelClearRoll()
-                            transitionHmsOverride = null
-                            showCustomPanel = false
-                            hourInput = ""
-                            minuteInput = ""
-                            pendingFocusColumn = null
-                            onPresetTap(PRESET_30M_MS)
+                            if (isInlineEditing) exitInlineEditing()
+                            isScrubbing = false
+                            onPresetTap(SLEEP_TIMER_PRESET_30M_MS)
                         },
                         modifier = Modifier
-                            .weight(0.95f)
+                            .weight(1f)
                             .slidingSelectorItem(timerSelectorController, 2)
                             .testTag("timer_preset_30m")
                     )
-                    TimerPill(
+                    TimerPresetChip(
                         label = "1h",
-                        isSelected = selectedTimerIndex == 3,
+                        isSelected = selectedPresetIndex == 3,
                         onClick = {
-                            keyboardController?.hide()
-                            cancelClearRoll()
-                            transitionHmsOverride = null
-                            showCustomPanel = false
-                            hourInput = ""
-                            minuteInput = ""
-                            pendingFocusColumn = null
-                            onPresetTap(PRESET_1H_MS)
+                            if (isInlineEditing) exitInlineEditing()
+                            isScrubbing = false
+                            onPresetTap(SLEEP_TIMER_PRESET_1H_MS)
                         },
                         modifier = Modifier
-                            .weight(0.85f)
+                            .weight(1f)
                             .slidingSelectorItem(timerSelectorController, 3)
                             .testTag("timer_preset_1h")
                     )
-                    val showSetOnPill = showCustomPanel && canStartCustom
-                    TimerPill(
-                        label = if (showSetOnPill) "Set" else "Custom",
-                        isSelected = selectedTimerIndex == 4,
-                        highlightAsAction = showSetOnPill,
+                    TimerPresetChip(
+                        label = "2h",
+                        isSelected = selectedPresetIndex == 4,
                         onClick = {
-                            when {
-                                showSetOnPill -> submitCustomTimer()
-                                showCustomPanel && !isOverLimit -> {
-                                    keyboardController?.hide()
-                                    cancelClearRoll()
-                                    showCustomPanel = false
-                                    pendingFocusColumn = null
-                                }
-                                showCustomPanel && isOverLimit -> {
-                                    // Keep edit open while over 720-minute limit
-                                }
-                                else -> enterInlineEdit(TimerInputColumn.MINUTES, prefillFromActiveTimer = false)
-                            }
+                            if (isInlineEditing) exitInlineEditing()
+                            isScrubbing = false
+                            onPresetTap(SLEEP_TIMER_PRESET_2H_MS)
                         },
                         modifier = Modifier
-                            .weight(1.25f)
+                            .weight(1f)
                             .slidingSelectorItem(timerSelectorController, 4)
-                            .testTag("timer_custom_toggle")
+                            .testTag("timer_preset_2h")
                     )
                 }
-            }
-
-            AnimatedVisibility(
-                visible = isCustomError,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
-            ) {
-                Text(
-                    text = "Maximum limit is 12 hours (720 minutes)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = errorColor,
-                    modifier = Modifier
-                        .padding(top = 10.dp, start = 4.dp)
-                        .testTag("timer_custom_error")
-                )
             }
         }
     }
 }
 
 @Composable
-private fun InlineHourMinuteEditor(
-    hourInput: String,
-    minuteInput: String,
-    clearAnimHours: String?,
-    clearAnimMinutes: String?,
-    activeColumn: TimerInputColumn,
+private fun InlineDurationUnitField(
+    value: String,
+    unitSuffix: String,
+    contentDesc: String,
     isError: Boolean,
     errorColor: Color,
-    hoursFocusRequester: FocusRequester,
-    minutesFocusRequester: FocusRequester,
-    onSelectColumn: (TimerInputColumn) -> Unit,
-    onFocusColumnChanged: (TimerInputColumn) -> Unit,
-    onHourChange: (String) -> Unit,
-    onMinuteChange: (String) -> Unit,
-    onSubmit: () -> Unit,
+    focusRequester: FocusRequester,
+    imeAction: ImeAction,
+    testTag: String,
+    onValueChange: (String) -> Unit,
+    onImeAction: () -> Unit,
+    onTap: () -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val digitStyle = MaterialTheme.typography.headlineLarge.merge(MonoNumericStyle).copy(
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        color = when {
+            isError -> errorColor
+            isFocused -> glass.controlAccent
+            value.isNotEmpty() -> glass.textPrimary
+            else -> glass.textMuted
+        }
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = 44.dp, max = 56.dp)
+                .heightIn(min = 48.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onTap
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = digitStyle,
+                cursorBrush = SolidColor(if (isError) errorColor else glass.controlAccent),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = imeAction
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { onImeAction() },
+                    onDone = { onImeAction() }
+                ),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (value.isEmpty()) {
+                            Text(
+                                text = "00",
+                                style = digitStyle,
+                                color = glass.textMuted.copy(alpha = 0.40f)
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .onKeyEvent { event ->
+                        if (imeAction == ImeAction.Done &&
+                            event.type == KeyEventType.KeyDown &&
+                            (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_ENTER ||
+                                event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER)
+                        ) {
+                            onImeAction()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    .semantics { contentDescription = contentDesc }
+                    .testTag(testTag)
+            )
+        }
+
+        Text(
+            text = unitSuffix,
+            style = MaterialTheme.typography.titleMedium.merge(MonoNumericStyle).copy(
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = if (isError) errorColor else glass.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun SleepTimerScrubSlider(
+    fraction: Float,
+    isActive: Boolean,
+    isScrubbing: Boolean,
+    currentRemainingMs: Long,
+    onScrubStart: (Int) -> Unit,
+    onScrubChange: (Int) -> Unit,
+    onScrubEnd: (Int) -> Unit,
+    onDiscreteSeekMs: (Long) -> Unit,
+    onSliderTouchActive: (Boolean) -> Unit
+) {
+    val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val viewConfig = LocalViewConfiguration.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val latestRemainingMs by rememberUpdatedState(currentRemainingMs)
+    val latestOnScrubStart by rememberUpdatedState(onScrubStart)
+    val latestOnScrubChange by rememberUpdatedState(onScrubChange)
+    val latestOnScrubEnd by rememberUpdatedState(onScrubEnd)
+    val latestOnDiscreteSeekMs by rememberUpdatedState(onDiscreteSeekMs)
+    val latestOnTouchActive by rememberUpdatedState(onSliderTouchActive)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnTouchActive(false)
+        }
+    }
+
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = if (isScrubbing) {
+            spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy)
+        } else {
+            tween(durationMillis = 220, easing = FastOutSlowInEasing)
+        },
+        label = "sleepTimerSliderFraction"
+    )
+
+    val thumbScale by animateFloatAsState(
+        targetValue = when {
+            isScrubbing -> 1.18f
+            isFocused -> 1.10f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+        label = "sleepTimerThumbScale"
+    )
+
+    val sliderDesc = stringResource(R.string.sleep_timer_slider_cd)
+    val thumbWidthDp = 28.dp
+    val thumbHeightDp = 18.dp
+    val trackPaddingDp = 15.dp
+    val trackPaddingPx = with(density) { trackPaddingDp.toPx() }
+    val majorStopIndices = remember { MAJOR_SLIDER_STOP_LABELS.map { it.first }.toSet() }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .onFocusChanged { isFocused = it.isFocused }
+                .focusable()
+                .tvFocusAppearance(shape = RoundedCornerShape(16.dp), cornerRadius = 16.dp, focusedScale = 1.01f)
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                        when (event.nativeKeyEvent.keyCode) {
+                            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                latestOnDiscreteSeekMs(sleepTimerPrevStopMs(latestRemainingMs))
+                                true
+                            }
+                            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                latestOnDiscreteSeekMs(sleepTimerNextStopMs(latestRemainingMs))
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
+                .semantics { contentDescription = sliderDesc }
+                .testTag("timer_scrub_slider"),
+            contentAlignment = Alignment.Center
+        ) {
+            val totalWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val usableWidthPx = (totalWidthPx - trackPaddingPx * 2f).coerceAtLeast(1f)
+
+            fun xToStopIndex(xPx: Float): Int {
+                val rawFraction = ((xPx - trackPaddingPx) / usableWidthPx).coerceIn(0f, 1f)
+                return sleepTimerFractionToStopIndex(rawFraction)
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .pointerInput(totalWidthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            latestOnTouchActive(true)
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            var hasMovedPastSlop = false
+                            var lockedHorizontal = false
+                            var activeStopIndex = xToStopIndex(startX)
+                            var tappedPositionX = startX
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+
+                                    if (change == null || !change.pressed) {
+                                        if (!lockedHorizontal && !hasMovedPastSlop && change?.isConsumed != true) {
+                                            val tappedStopIndex = xToStopIndex(tappedPositionX)
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestOnDiscreteSeekMs(
+                                                SLEEP_TIMER_SLIDER_STOPS_MS.getOrElse(tappedStopIndex) { 0L }
+                                            )
+                                        }
+                                        break
+                                    }
+
+                                    tappedPositionX = change.position.x
+
+                                    if (!hasMovedPastSlop) {
+                                        val dx = change.position.x - startX
+                                        val dy = change.position.y - startY
+                                        if (hypot(dx, dy) > viewConfig.touchSlop) {
+                                            hasMovedPastSlop = true
+                                            if (abs(dx) >= abs(dy) * 0.85f) {
+                                                lockedHorizontal = true
+                                                change.consume()
+                                                activeStopIndex = xToStopIndex(change.position.x)
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                latestOnScrubStart(activeStopIndex)
+                                            } else {
+                                                // Yield cleanly to vertical page scroll
+                                                break
+                                            }
+                                        }
+                                    } else if (lockedHorizontal) {
+                                        change.consume()
+                                        val nextStopIndex = xToStopIndex(change.position.x)
+                                        if (nextStopIndex != activeStopIndex) {
+                                            activeStopIndex = nextStopIndex
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestOnScrubChange(nextStopIndex)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (lockedHorizontal) {
+                                    latestOnScrubEnd(activeStopIndex)
+                                }
+                                latestOnTouchActive(false)
+                            }
+                        }
+                    }
+            ) {
+                val usableW = (size.width - trackPaddingPx * 2f).coerceAtLeast(1f)
+                val trackHeightPx = 10.dp.toPx()
+                val trackTopPx = (size.height - trackHeightPx) / 2f - 6.dp.toPx()
+                val trackCenterYPx = trackTopPx + trackHeightPx / 2f
+                val corner = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
+
+                // Track well matching MinimalHorizontalVolumeBar
+                drawRoundRect(
+                    color = glass.glassBorder.copy(alpha = 0.45f),
+                    topLeft = Offset(trackPaddingPx, trackTopPx),
+                    size = Size(usableW, trackHeightPx),
+                    cornerRadius = corner
+                )
+
+                val thumbCenterX = trackPaddingPx + usableW * animatedFraction
+
+                // Active track fill
+                val fillW = (thumbCenterX - trackPaddingPx).coerceIn(0f, usableW)
+                if (fillW > 1f) {
+                    val fillBrush = Brush.horizontalGradient(
+                        colors = listOf(
+                            glass.controlAccent.copy(alpha = if (isActive || isScrubbing) 1f else 0.42f),
+                            glass.controlAccent.copy(alpha = if (isActive || isScrubbing) 0.85f else 0.34f)
+                        ),
+                        startX = trackPaddingPx,
+                        endX = trackPaddingPx + usableW
+                    )
+                    drawRoundRect(
+                        brush = fillBrush,
+                        topLeft = Offset(trackPaddingPx, trackTopPx),
+                        size = Size(fillW, trackHeightPx),
+                        cornerRadius = corner
+                    )
+                }
+
+                // Tick marks at all 13 discrete stops (major ticks taller at labeled stops)
+                val tickTopY = trackCenterYPx + 13.dp.toPx()
+                val lastStopIndex = SLEEP_TIMER_SLIDER_STOPS_MS.lastIndex
+                for (index in 0..lastStopIndex) {
+                    val tickFrac = index.toFloat() / lastStopIndex.toFloat()
+                    val tickX = trackPaddingPx + usableW * tickFrac
+                    val isMajor = index in majorStopIndices
+                    val tickLen = if (isMajor) 7.dp.toPx() else 4.dp.toPx()
+                    val isCovered = (isActive || isScrubbing) && tickFrac <= animatedFraction + 0.002f
+                    val tickColor = when {
+                        isCovered -> glass.controlAccent.copy(alpha = if (isMajor) 0.90f else 0.62f)
+                        isMajor -> glass.textSecondary.copy(alpha = 0.60f)
+                        else -> glass.textMuted.copy(alpha = 0.38f)
+                    }
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(tickX, tickTopY),
+                        end = Offset(tickX, tickTopY + tickLen),
+                        strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Soft halo behind thumb during drag or TV focus
+                if (isScrubbing || isFocused) {
+                    drawCircle(
+                        color = glass.controlAccent.copy(alpha = 0.20f),
+                        radius = 20.dp.toPx() * thumbScale,
+                        center = Offset(thumbCenterX, trackCenterYPx)
+                    )
+                }
+
+                // Horizontal Liquid Glass capsule thumb matching MinimalHorizontalVolumeBar
+                val scaledThumbW = thumbWidthDp.toPx() * thumbScale
+                val scaledThumbH = thumbHeightDp.toPx() * thumbScale
+                val thumbTopLeft = Offset(
+                    x = thumbCenterX - scaledThumbW / 2f,
+                    y = trackCenterYPx - scaledThumbH / 2f
+                )
+                val thumbCorner = CornerRadius(scaledThumbH / 2f, scaledThumbH / 2f)
+
+                drawRoundRect(
+                    color = if (isScrubbing) {
+                        Color.White
+                    } else {
+                        Color.White.copy(alpha = if (glass.isDark) 0.96f else 0.98f)
+                    },
+                    topLeft = thumbTopLeft,
+                    size = Size(scaledThumbW, scaledThumbH),
+                    cornerRadius = thumbCorner
+                )
+                drawRoundRect(
+                    color = when {
+                        isScrubbing && glass.isDark -> Color(0xB3000000)
+                        isScrubbing || isFocused -> glass.controlAccent
+                        else -> Color(0x4D000000)
+                    },
+                    topLeft = thumbTopLeft,
+                    size = Size(scaledThumbW, scaledThumbH),
+                    cornerRadius = thumbCorner,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = if (isScrubbing) 1.6.dp.toPx() else 1.2.dp.toPx()
+                    )
+                )
+            }
+        }
+
+        // Major scale labels aligned under stops 0 (0), 3 (15m), 6 (1h), 9 (5h), 12 (12h)
+        SteppedSliderScaleLabelsRow(
+            stopLabels = MAJOR_SLIDER_STOP_LABELS,
+            totalIntervals = SLEEP_TIMER_SLIDER_STOPS_MS.lastIndex,
+            trackInsetPx = trackPaddingPx,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 1.dp)
+        )
+    }
+}
+
+@Composable
+private fun SteppedSliderScaleLabelsRow(
+    stopLabels: List<Pair<Int, String>>,
+    totalIntervals: Int,
+    trackInsetPx: Float,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
-    val digitStyle = MaterialTheme.typography.headlineMedium.merge(MonoNumericStyle).copy(
-        fontSize = 32.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.5.sp,
-        textAlign = TextAlign.Center
-    )
 
-    Row(
-        modifier = modifier.testTag("timer_inline_editor"),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (clearAnimHours != null) {
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .widthIn(min = 56.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelectColumn(TimerInputColumn.HOURS) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ScrollingDigitsGroup(
-                    digits = clearAnimHours,
-                    color = if (activeColumn == TimerInputColumn.HOURS) {
-                        glass.accentIce.copy(alpha = 0.65f)
-                    } else {
-                        glass.textMuted.copy(alpha = 0.75f)
-                    },
-                    digitStyle = digitStyle,
-                    keyPrefix = "clear_hh"
+    Layout(
+        modifier = modifier,
+        content = {
+            stopLabels.forEach { (_, label) ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.merge(MonoNumericStyle).copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = glass.textMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
                 )
             }
-        } else {
-            TimerDigitFieldSlot(
-                value = hourInput,
-                placeholder = "00",
-                isSelected = activeColumn == TimerInputColumn.HOURS,
-                isError = isError,
-                errorColor = errorColor,
-                digitStyle = digitStyle,
-                focusRequester = hoursFocusRequester,
-                imeAction = ImeAction.Next,
-                contentDescriptionText = "Edit timer hours",
-                tagName = "timer_hours_input",
-                onValueChange = onHourChange,
-                onFocused = { onFocusColumnChanged(TimerInputColumn.HOURS) },
-                onClick = { onSelectColumn(TimerInputColumn.HOURS) },
-                onImeAction = { onSelectColumn(TimerInputColumn.MINUTES) }
-            )
         }
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val maxH = placeables.maxOfOrNull { it.height } ?: 0
+        val totalW = constraints.maxWidth
+        val usableW = (totalW - trackInsetPx * 2f).coerceAtLeast(1f)
+        val denom = totalIntervals.coerceAtLeast(1).toFloat()
 
-        Text(
-            text = ":",
-            style = digitStyle,
-            color = if (isError) errorColor else glass.textSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
-        if (clearAnimMinutes != null) {
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .widthIn(min = 56.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelectColumn(TimerInputColumn.MINUTES) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ScrollingDigitsGroup(
-                    digits = clearAnimMinutes,
-                    color = if (activeColumn == TimerInputColumn.MINUTES) {
-                        glass.accentIce.copy(alpha = 0.65f)
-                    } else {
-                        glass.textMuted.copy(alpha = 0.75f)
-                    },
-                    digitStyle = digitStyle,
-                    keyPrefix = "clear_mm"
-                )
-            }
-        } else {
-            TimerDigitFieldSlot(
-                value = minuteInput,
-                placeholder = "00",
-                isSelected = activeColumn == TimerInputColumn.MINUTES,
-                isError = isError,
-                errorColor = errorColor,
-                digitStyle = digitStyle,
-                focusRequester = minutesFocusRequester,
-                imeAction = ImeAction.Done,
-                contentDescriptionText = "Edit timer minutes",
-                tagName = "timer_minutes_input",
-                onValueChange = onMinuteChange,
-                onFocused = { onFocusColumnChanged(TimerInputColumn.MINUTES) },
-                onClick = { onSelectColumn(TimerInputColumn.MINUTES) },
-                onImeAction = onSubmit
-            )
-        }
-
-        Text(
-            text = ":",
-            style = digitStyle,
-            color = glass.textMuted.copy(alpha = 0.65f),
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
-
-        // Locked seconds column (:00) - non-editable, no box
-        Box(
-            modifier = Modifier
-                .widthIn(min = 52.dp)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-                .testTag("timer_seconds_locked"),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "00",
-                style = digitStyle,
-                color = glass.textMuted.copy(alpha = 0.65f),
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
-
-@Composable
-private fun TimerDigitFieldSlot(
-    value: String,
-    placeholder: String,
-    isSelected: Boolean,
-    isError: Boolean,
-    errorColor: Color,
-    digitStyle: androidx.compose.ui.text.TextStyle,
-    focusRequester: FocusRequester,
-    imeAction: ImeAction,
-    contentDescriptionText: String,
-    tagName: String,
-    onValueChange: (String) -> Unit,
-    onFocused: () -> Unit,
-    onClick: () -> Unit,
-    onImeAction: () -> Unit
-) {
-    val glass = LocalLiquidGlass.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val activeDigitColor = when {
-        isError -> errorColor
-        isSelected -> glass.accentIce
-        else -> glass.textPrimary
-    }
-
-    var fieldSelection by remember { mutableStateOf(TextRange(value.length)) }
-    SideEffect {
-        val clampedEnd = fieldSelection.end.coerceIn(0, value.length)
-        val clampedStart = fieldSelection.start.coerceIn(0, value.length)
-        if (clampedStart != fieldSelection.start || clampedEnd != fieldSelection.end) {
-            fieldSelection = TextRange(clampedStart, clampedEnd)
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .widthIn(min = 56.dp)
-            .heightIn(min = 48.dp)
-            .tvFocusAppearance(shape = RoundedCornerShape(10.dp), cornerRadius = 10.dp, focusedScale = 1.03f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-            .semantics {
-                contentDescription = contentDescriptionText
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        BasicTextField(
-            value = TextFieldValue(
-                text = value,
-                selection = TextRange(
-                    fieldSelection.start.coerceIn(0, value.length),
-                    fieldSelection.end.coerceIn(0, value.length)
-                )
-            ),
-            onValueChange = { updated ->
-                val filtered = updated.text.filter { it.isDigit() }
-                fieldSelection = if (filtered.length == updated.text.length) {
-                    updated.selection
-                } else {
-                    TextRange(filtered.length)
-                }
-                onValueChange(filtered)
-            },
-            singleLine = true,
-            textStyle = digitStyle.copy(color = activeDigitColor),
-            cursorBrush = SolidColor(if (isError) errorColor else glass.accentIce),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = imeAction
-            ),
-            keyboardActions = KeyboardActions(
-                onNext = { onImeAction() },
-                onDone = { onImeAction() }
-            ),
-            modifier = Modifier
-                .width(IntrinsicSize.Min)
-                .widthIn(min = 42.dp)
-                .focusRequester(focusRequester)
-                .onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        onFocused()
-                    }
-                }
-                .testTag(tagName),
-            decorationBox = { innerTextField ->
-                Box(contentAlignment = Alignment.Center) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            style = digitStyle,
-                            color = if (isError) {
-                                errorColor.copy(alpha = 0.55f)
-                            } else if (isSelected) {
-                                glass.accentIce.copy(alpha = 0.55f)
-                            } else {
-                                glass.textMuted.copy(alpha = 0.7f)
-                            },
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    innerTextField()
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun TapToEditCountdownDisplay(
-    formattedTime: String,
-    color: Color,
-    onTapHours: () -> Unit,
-    onTapMinutes: () -> Unit
-) {
-    val parts = remember(formattedTime) { formattedTime.split(":") }
-    val hoursText = parts.getOrNull(0) ?: "00"
-    val minutesText = parts.getOrNull(1) ?: "00"
-    val secondsText = parts.getOrNull(2) ?: "00"
-
-    val digitStyle = MaterialTheme.typography.headlineMedium.merge(MonoNumericStyle).copy(
-        fontSize = 32.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.5.sp
-    )
-    val glass = LocalLiquidGlass.current
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = false) {
-                contentDescription = formattedTime
-                text = AnnotatedString(formattedTime)
-            }
-            .testTag("timer_countdown_display"),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val hoursInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .widthIn(min = 56.dp)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(
-                    interactionSource = hoursInteraction,
-                    indication = androidx.compose.material3.ripple(),
-                    onClick = onTapHours
-                )
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-                .semantics { contentDescription = "Tap to edit timer hours" }
-                .testTag("timer_display_hours_tap"),
-            contentAlignment = Alignment.Center
-        ) {
-            ScrollingDigitsGroup(
-                digits = hoursText,
-                color = color,
-                digitStyle = digitStyle,
-                keyPrefix = "hh"
-            )
-        }
-
-        Text(
-            text = ":",
-            style = digitStyle,
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
-
-        val minutesInteraction = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .widthIn(min = 56.dp)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(
-                    interactionSource = minutesInteraction,
-                    indication = androidx.compose.material3.ripple(),
-                    onClick = onTapMinutes
-                )
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-                .semantics { contentDescription = "Tap to edit timer minutes" }
-                .testTag("timer_display_minutes_tap"),
-            contentAlignment = Alignment.Center
-        ) {
-            ScrollingDigitsGroup(
-                digits = minutesText,
-                color = color,
-                digitStyle = digitStyle,
-                keyPrefix = "mm"
-            )
-        }
-
-        Text(
-            text = ":",
-            style = digitStyle,
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 2.dp)
-        )
-
-        Box(
-            modifier = Modifier
-                .widthIn(min = 52.dp)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            ScrollingDigitsGroup(
-                digits = secondsText,
-                color = color.copy(alpha = if (color == glass.textMuted) 0.7f else 0.88f),
-                digitStyle = digitStyle,
-                keyPrefix = "ss"
-            )
-        }
-    }
-}
-
-@Composable
-private fun ScrollingDigitsGroup(
-    digits: String,
-    color: Color,
-    digitStyle: androidx.compose.ui.text.TextStyle,
-    keyPrefix: String
-) {
-    var previousDigits by remember { mutableStateOf(digits) }
-    val changedRanks = remember(digits) {
-        val changed = digits.indices.filter { idx ->
-            previousDigits.getOrNull(idx) != digits[idx]
-        }
-        changed.withIndex().associate { (rank, idx) -> idx to rank }
-    }
-    SideEffect {
-        previousDigits = digits
-    }
-
-    Row(
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        digits.forEachIndexed { index, ch ->
-            key("${keyPrefix}_$index") {
-                val staggerDelayMs = (changedRanks[index] ?: 0) * 55
-                AnimatedContent(
-                    targetState = ch,
-                    transitionSpec = {
-                        if (targetState == initialState) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            (slideInVertically(
-                                animationSpec = tween(
-                                    durationMillis = 250,
-                                    delayMillis = staggerDelayMs,
-                                    easing = FastOutSlowInEasing
-                                )
-                            ) { height -> height } + fadeIn(
-                                animationSpec = tween(
-                                    durationMillis = 200,
-                                    delayMillis = staggerDelayMs
-                                )
-                            )) togetherWith (slideOutVertically(
-                                animationSpec = tween(
-                                    durationMillis = 250,
-                                    delayMillis = staggerDelayMs,
-                                    easing = FastOutSlowInEasing
-                                )
-                            ) { height -> -height } + fadeOut(
-                                animationSpec = tween(
-                                    durationMillis = 170,
-                                    delayMillis = staggerDelayMs
-                                )
-                            )) using SizeTransform(clip = true)
-                        }
-                    },
-                    modifier = Modifier.clipToBounds(),
-                    label = "timerDigit_${keyPrefix}_$index"
-                ) { digit ->
-                    Text(
-                        text = digit.toString(),
-                        style = digitStyle,
-                        color = color,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+        layout(totalW, maxH) {
+            placeables.forEachIndexed { idx, placeable ->
+                val stopIndex = stopLabels[idx].first
+                val tickX = (trackInsetPx + (stopIndex.toFloat() / denom) * usableW).roundToInt()
+                val desiredX = (tickX - placeable.width / 2)
+                    .coerceIn(0, (totalW - placeable.width).coerceAtLeast(0))
+                placeable.placeRelative(x = desiredX, y = 0)
             }
         }
     }
 }
 
 @Composable
-private fun TimerPill(
+private fun TimerPresetChip(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    highlightAsAction: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
     val interactionSource = remember { MutableInteractionSource() }
+
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) glass.textPrimary else glass.textSecondary,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "timerPresetChipTextColor"
+    )
     val bgColor by animateColorAsState(
-        targetValue = when {
-            highlightAsAction -> glass.accentIce
-            isSelected -> Color.Transparent
-            else -> glass.contentInnerWell
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "timerPillBg"
+        targetValue = if (isSelected) Color.Transparent else glass.contentInnerWell,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "timerPresetChipBg"
     )
     val borderColor by animateColorAsState(
-        targetValue = when {
-            highlightAsAction -> glass.accentIce
-            isSelected -> Color.Transparent
-            else -> glass.contentBorder
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "timerPillBorder"
-    )
-    val textColor by animateColorAsState(
-        targetValue = when {
-            highlightAsAction -> glass.onAccent
-            isSelected -> glass.accentIce
-            else -> glass.textPrimary
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "timerPillText"
+        targetValue = if (isSelected) Color.Transparent else glass.contentBorder,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "timerPresetChipBorder"
     )
 
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.95f)
+            .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.94f)
             .tvFocusAppearance(
                 shape = CircleShape,
                 cornerRadius = 24.dp,
+                focusedScale = 1.04f,
                 showRing = LocalTvFocusHost.current != null
             )
             .clip(CircleShape)
             .background(bgColor)
-            .border(
-                width = 1.dp,
-                color = borderColor,
-                shape = CircleShape
-            )
+            .border(width = 1.dp, color = borderColor, shape = CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 4.dp, vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        AnimatedContent(
-            targetState = label,
-            transitionSpec = {
-                (fadeIn(animationSpec = tween(160)) + scaleIn(initialScale = 0.92f)) togetherWith
-                    (fadeOut(animationSpec = tween(120)) + scaleOut(targetScale = 0.92f))
-            },
-            label = "timerPillLabel"
-        ) { currentLabel ->
-            Text(
-                text = currentLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (isSelected || highlightAsAction) FontWeight.Bold else FontWeight.Medium,
-                color = textColor,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.merge(MonoNumericStyle).copy(
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = textColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false
+        )
     }
-}
-
-fun formatCountdownHms(ms: Long): String {
-    val totalSeconds = ((ms + 999L) / 1000L).coerceAtLeast(0L)
-    val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
-    val seconds = totalSeconds % 60L
-    return String.format("%02d:%02d:%02d", hours, minutes, seconds)
 }
