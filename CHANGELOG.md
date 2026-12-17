@@ -2,6 +2,16 @@
 
 All notable changes to **HushTone** are documented in this file.
 
+## [1.0.4] - 2026-12-17
+
+### Improved
+- **Volume-Styled Sleep Timer Slider & Direct Tap Editing**: Added a 13-stop stepped scrub slider (`Off` to `12h`) with a rounded track, larger resting white capsule thumb, 13 discrete tick marks, and aligned scale labels (`0`, `15m`, `1h`, `5h`, `12h`) alongside `Off | 15m | 30m | 1h | 2h` preset chips. Removed the pencil icon, pause button, and helper caption—tapping directly on hours or minutes in the timer readout focuses the matching inline input field (`Hours` or `Minutes`), while preserving zero-padded countdown digits (`1h 00m 00s`, `59m 00s`) and matching the **Sleep Timer** heading style with **Noise Type** and **Equalizer**.
+- **Cleaner Tactile Controls & Drawer Header**: Applied subtle press-scale animations without rectangular ripple boxes on the Play/Stop and Volume capsules, and removed the redundant `X` close button from the Menu header while keeping the top-left **Menu** title.
+- **Android TV Equalizer & PEQ Ergonomics**: Moved **HC** (High Cut) to the far right of the Parametric EQ strip (`LC | 1 | 2 | 3 | 4 | HC`), and routed D-Pad `Up` from PEQ node pills directly to the `On / Bypass` toggle.
+
+### Fixed
+- **Android TV Focus & Scrolling**: Trapped D-Pad focus inside the open right-side Menu drawer, restored focus to the collapsed Volume capsule when the Volume slider closes, fixed smooth full-page D-Pad scrolling in the **User Guide**, and tightened the Equalizer switch focus ring so it frames the switch pill cleanly without leaking.
+
 ## [1.0.3] - 2026-12-16
 
 ### Improved
