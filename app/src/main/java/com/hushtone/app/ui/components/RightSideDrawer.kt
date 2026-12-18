@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -98,6 +99,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+
+enum class DrawerInitialFocusTarget {
+    THEME_SYSTEM,
+    USER_GUIDE
+}
 
 @Stable
 class RightDrawerController(
@@ -256,6 +262,7 @@ fun RightSideDrawerOverlay(
     notificationsEnabled: Boolean,
     ambientEnabled: Boolean,
     updateState: UpdateUiState = UpdateUiState.Idle,
+    initialFocusTarget: DrawerInitialFocusTarget = DrawerInitialFocusTarget.THEME_SYSTEM,
     onSelectTheme: (ThemePreference) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onToggleAmbient: (Boolean) -> Unit,
@@ -269,6 +276,8 @@ fun RightSideDrawerOverlay(
     val isTvDevice = rememberIsTvDevice()
     val drawerInitialFocusRequester = remember { FocusRequester() }
     val notificationFocusRequester = remember { FocusRequester() }
+    val userGuideFocusRequester = remember { FocusRequester() }
+    val latestInitialFocusTarget by rememberUpdatedState(initialFocusTarget)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val rootWidthPx = with(density) { maxWidth.toPx() }
@@ -287,10 +296,16 @@ fun RightSideDrawerOverlay(
             if (isInteractiveOpen && !wasOpen) {
                 wasOpen = true
                 if (isTvDevice) {
-                    runCatching { drawerInitialFocusRequester.requestFocus() }
+                    withFrameNanos { }
+                    val target = when (latestInitialFocusTarget) {
+                        DrawerInitialFocusTarget.USER_GUIDE -> userGuideFocusRequester
+                        DrawerInitialFocusTarget.THEME_SYSTEM -> drawerInitialFocusRequester
+                    }
+                    runCatching { target.requestFocus() }
                 }
             } else if (!isInteractiveOpen && wasOpen) {
                 wasOpen = false
+                withFrameNanos { }
                 onDrawerClosed()
             }
         }
@@ -452,10 +467,12 @@ fun RightSideDrawerOverlay(
                                 controller.close()
                                 onOpenUserGuide()
                             },
-                            modifier = Modifier.focusProperties {
-                                left = FocusRequester.Cancel
-                                right = FocusRequester.Cancel
-                            }
+                            modifier = Modifier
+                                .focusRequester(userGuideFocusRequester)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                }
                         )
 
                         // 5. Check for Updates (GitHub Releases)

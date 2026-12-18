@@ -4,6 +4,7 @@ import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -55,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
@@ -64,6 +66,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -91,6 +94,7 @@ import com.hushtone.app.model.ParametricBandConfig
 import com.hushtone.app.model.ThemePreference
 import com.hushtone.app.ui.components.AppUpdateDialog
 import com.hushtone.app.ui.components.AudioOnlyBlackoutOverlay
+import com.hushtone.app.ui.components.DrawerInitialFocusTarget
 import com.hushtone.app.ui.components.EqualizerCard
 import com.hushtone.app.ui.components.NoiseTypeCard
 import com.hushtone.app.ui.components.NowPlayingBar
@@ -142,6 +146,10 @@ fun HushToneScreen(
 ) {
     var showUserGuide by rememberSaveable { mutableStateOf(false) }
     var wasUserGuideOpen by remember { mutableStateOf(false) }
+    var reopenDrawerAfterUserGuide by rememberSaveable { mutableStateOf(false) }
+    var drawerInitialFocusTarget by remember { mutableStateOf(DrawerInitialFocusTarget.THEME_SYSTEM) }
+    val userGuideTransitionState = remember { MutableTransitionState(false) }
+    userGuideTransitionState.targetState = showUserGuide
 
     val isTvDevice = rememberIsTvDevice()
     val glass = LocalLiquidGlass.current
@@ -157,6 +165,10 @@ fun HushToneScreen(
     val playFocusRequester = remember { FocusRequester() }
     val tvAudioOnlyFocusRequester = remember { FocusRequester() }
     val tvMenuFocusRequester = remember { FocusRequester() }
+    val tvTimerSliderFocusRequester = remember { FocusRequester() }
+    val tvTimerPresetEndFocusRequester = remember { FocusRequester() }
+    val tvEqMasterFocusRequester = remember { FocusRequester() }
+    val tvEqBottomFocusRequester = remember { FocusRequester() }
 
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var topSectionHeightPx by remember { mutableFloatStateOf(0f) }
@@ -233,12 +245,66 @@ fun HushToneScreen(
             val isLandscape = maxWidth > maxHeight
             val isTvLandscape = isTvDevice && maxWidth >= 700.dp
 
-            LaunchedEffect(showUserGuide, isTvDevice, isTvLandscape) {
+            val isUserGuideVisibleOrClosing = showUserGuide ||
+                userGuideTransitionState.currentState ||
+                userGuideTransitionState.targetState
+            val isMainFocusHostActive = drawerController.openFraction <= 0.02f &&
+                !isUserGuideVisibleOrClosing &&
+                !isAudioOnlyActive &&
+                !isUpdateDialogVisible &&
+                !reopenDrawerAfterUserGuide
+            val isDrawerVisible = drawerController.openFraction > 0.001f || drawerController.offsetPx.isRunning
+            var isMainHostFocused by remember { mutableStateOf(false) }
+            var wasDrawerOpen by remember { mutableStateOf(false) }
+            var wasUpdateDialogOpen by remember { mutableStateOf(false) }
+
+            LaunchedEffect(
+                drawerController.openFraction,
+                isMainFocusHostActive,
+                isDrawerVisible,
+                isUserGuideVisibleOrClosing,
+                reopenDrawerAfterUserGuide,
+                isTvDevice,
+                isTvLandscape
+            ) {
+                if (drawerController.openFraction > 0.02f) {
+                    wasDrawerOpen = true
+                } else if (wasDrawerOpen && !isDrawerVisible) {
+                    wasDrawerOpen = false
+                    if (!isUserGuideVisibleOrClosing && !reopenDrawerAfterUserGuide && isMainFocusHostActive) {
+                        drawerInitialFocusTarget = DrawerInitialFocusTarget.THEME_SYSTEM
+                        if (isTvDevice) {
+                            withFrameNanos { }
+                            if (!isMainHostFocused) {
+                                val target = if (isTvLandscape) tvMenuFocusRequester else playFocusRequester
+                                runCatching { target.requestFocus() }
+                            }
+                        }
+                    }
+                }
+            }
+
+            LaunchedEffect(
+                showUserGuide,
+                userGuideTransitionState.currentState,
+                userGuideTransitionState.targetState,
+                isTvDevice,
+                isTvLandscape
+            ) {
                 if (showUserGuide) {
                     wasUserGuideOpen = true
-                } else if (wasUserGuideOpen) {
+                } else if (wasUserGuideOpen &&
+                    !userGuideTransitionState.currentState &&
+                    !userGuideTransitionState.targetState
+                ) {
                     wasUserGuideOpen = false
-                    if (isTvDevice) {
+                    if (reopenDrawerAfterUserGuide) {
+                        drawerInitialFocusTarget = DrawerInitialFocusTarget.USER_GUIDE
+                        drawerController.open()
+                        withFrameNanos { }
+                        reopenDrawerAfterUserGuide = false
+                    } else if (isTvDevice) {
+                        withFrameNanos { }
                         val target = if (isTvLandscape) tvMenuFocusRequester else playFocusRequester
                         runCatching { target.requestFocus() }
                     }
@@ -251,25 +317,34 @@ fun HushToneScreen(
                 } else if (wasAudioOnlyActive) {
                     wasAudioOnlyActive = false
                     if (isTvDevice) {
+                        withFrameNanos { }
                         val target = if (isTvLandscape) tvAudioOnlyFocusRequester else playFocusRequester
                         runCatching { target.requestFocus() }
                     }
                 }
             }
 
-            val isMainFocusHostActive = drawerController.openFraction <= 0.02f &&
-                !showUserGuide &&
-                !isAudioOnlyActive &&
-                !isUpdateDialogVisible
+            LaunchedEffect(isUpdateDialogVisible, isTvDevice, isTvLandscape) {
+                if (isUpdateDialogVisible) {
+                    wasUpdateDialogOpen = true
+                } else if (wasUpdateDialogOpen) {
+                    wasUpdateDialogOpen = false
+                    if (isTvDevice) {
+                        withFrameNanos { }
+                        val target = if (isTvLandscape) tvMenuFocusRequester else playFocusRequester
+                        runCatching { target.requestFocus() }
+                    }
+                }
+            }
 
             TvFocusHostOverlay(
                 isActive = isMainFocusHostActive,
                 modifier = Modifier.fillMaxSize()
             ) {
-                // Layer 1 (Recorded): Atmospheric backdrop + Scroll-locked Ambient Halo + Cards
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .onFocusChanged { isMainHostFocused = it.hasFocus }
                         .focusProperties {
                             canFocus = isMainFocusHostActive
                             enter = {
@@ -277,6 +352,11 @@ fun HushToneScreen(
                                 else FocusRequester.Cancel
                             }
                         }
+                ) {
+                // Layer 1 (Recorded): Atmospheric backdrop + Scroll-locked Ambient Halo + Cards
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
                         .focusGroup()
                         .then(
                             if (backdropLayer != null) {
@@ -460,7 +540,9 @@ fun HushToneScreen(
                                         onCancelTimer = onCancelTimer,
                                         onSliderTouchActive = { active ->
                                             isTimerSliderTouchActive = active
-                                        }
+                                        },
+                                        lastPresetFocusRequester = tvTimerPresetEndFocusRequester,
+                                        externalSliderFocusRequester = tvTimerSliderFocusRequester
                                     )
                                 }
 
@@ -486,7 +568,9 @@ fun HushToneScreen(
                                         onResetParametric = onResetParametricEq,
                                         onParametricGraphTouchActive = { active ->
                                             isParametricGraphTouchActive = active
-                                        }
+                                        },
+                                        masterToggleFocusRequester = tvEqMasterFocusRequester,
+                                        bottomAnchorFocusRequester = tvEqBottomFocusRequester
                                     )
 
                                     Spacer(
@@ -579,11 +663,19 @@ fun HushToneScreen(
                     isTvLandscape = isTvLandscape,
                     maxAvailableHeight = availableMaxHeight,
                     playFocusRequester = if (isTvDevice) playFocusRequester else null,
+                    tvLeftFocusRequester = if (isTvDevice && isTvLandscape) {
+                        if (uiState.timer.isConfigured) tvTimerPresetEndFocusRequester else tvTimerSliderFocusRequester
+                    } else null,
+                    tvUpFocusRequester = if (isTvDevice && isTvLandscape) {
+                        if (uiState.equalizer.isEnabled) tvEqBottomFocusRequester else tvEqMasterFocusRequester
+                    } else null,
+                    tvFallbackTopFocusRequester = if (isTvDevice && isTvLandscape) tvEqMasterFocusRequester else null,
                     onRestingHeightChanged = { dockHeightPx = it },
                     modifier = Modifier.align(
                         if (isLandscape) Alignment.BottomEnd else Alignment.BottomCenter
                     )
                 )
+                }
             }
 
                 // Layer 3: Right Side Drawer (Swipe on phone, Menu button / remote Menu key on TV)
@@ -595,13 +687,20 @@ fun HushToneScreen(
                     notificationsEnabled = uiState.notificationsEnabled,
                     ambientEnabled = uiState.ambientEnabled,
                     updateState = updateState,
+                    initialFocusTarget = drawerInitialFocusTarget,
                     onSelectTheme = onSelectTheme,
                     onToggleNotifications = onToggleNotifications,
                     onToggleAmbient = onToggleAmbient,
-                    onOpenUserGuide = { showUserGuide = true },
+                    onOpenUserGuide = {
+                        reopenDrawerAfterUserGuide = true
+                        showUserGuide = true
+                    },
                     onCheckForUpdates = onCheckForUpdates,
                     onDrawerClosed = {
-                        if (isTvDevice && !isAudioOnlyActive && !showUserGuide && !isUpdateDialogVisible) {
+                        if (!showUserGuide && !reopenDrawerAfterUserGuide) {
+                            drawerInitialFocusTarget = DrawerInitialFocusTarget.THEME_SYSTEM
+                        }
+                        if (isTvDevice && !isAudioOnlyActive && !showUserGuide && !reopenDrawerAfterUserGuide && !isUpdateDialogVisible) {
                             val target = if (isTvLandscape) tvMenuFocusRequester else playFocusRequester
                             runCatching { target.requestFocus() }
                         }
@@ -630,7 +729,7 @@ fun HushToneScreen(
         }
 
         AnimatedVisibility(
-            visible = showUserGuide,
+            visibleState = userGuideTransitionState,
             enter = scaleIn(
                 initialScale = 0.93f,
                 animationSpec = spring(
@@ -646,7 +745,8 @@ fun HushToneScreen(
             label = "user_guide_overlay"
         ) {
             UserGuideScreen(
-                onBack = { showUserGuide = false }
+                onBack = { showUserGuide = false },
+                isActive = showUserGuide
             )
         }
     }

@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import com.hushtone.app.R
 import com.hushtone.app.ui.theme.LiquidGlassBlurredSurface
 import com.hushtone.app.ui.theme.LocalLiquidGlass
+import com.hushtone.app.ui.theme.TvFocusRect
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
@@ -120,6 +121,9 @@ fun NowPlayingBar(
     isTvLandscape: Boolean = false,
     maxAvailableHeight: Dp = 640.dp,
     playFocusRequester: FocusRequester? = null,
+    tvLeftFocusRequester: FocusRequester? = null,
+    tvUpFocusRequester: FocusRequester? = null,
+    tvFallbackTopFocusRequester: FocusRequester? = null,
     onRestingHeightChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -136,6 +140,15 @@ fun NowPlayingBar(
 
     val collapsedVolumeFocusRequester = remember { FocusRequester() }
     val sliderFocusRequester = remember { FocusRequester() }
+
+    fun tryRequestFocus(vararg requesters: FocusRequester?): Boolean {
+        requesters.forEach { target ->
+            if (target != null && runCatching { target.requestFocus() }.isSuccess) {
+                return true
+            }
+        }
+        return false
+    }
 
     LaunchedEffect(masterVolume) {
         if (masterVolume > 0.01f) {
@@ -249,8 +262,32 @@ fun NowPlayingBar(
                     .focusRequester(collapsedVolumeFocusRequester)
                     .focusProperties {
                         canFocus = !isVolumeExpanded
-                        if (!isVolumeExpanded && playFocusRequester != null) {
-                            down = playFocusRequester
+                        if (!isVolumeExpanded) {
+                            if (playFocusRequester != null) {
+                                down = playFocusRequester
+                            }
+                            if (tvLeftFocusRequester != null) {
+                                left = tvLeftFocusRequester
+                            }
+                            val upTarget = tvUpFocusRequester ?: tvFallbackTopFocusRequester
+                            if (upTarget != null) {
+                                up = upTarget
+                            }
+                        }
+                    }
+                    .onKeyEvent { event ->
+                        if (!isVolumeExpanded && event.type == KeyEventType.KeyDown) {
+                            when (event.nativeKeyEvent.keyCode) {
+                                AndroidKeyEvent.KEYCODE_DPAD_LEFT ->
+                                    tryRequestFocus(tvLeftFocusRequester, tvUpFocusRequester, tvFallbackTopFocusRequester)
+                                AndroidKeyEvent.KEYCODE_DPAD_UP ->
+                                    tryRequestFocus(tvUpFocusRequester, tvFallbackTopFocusRequester, tvLeftFocusRequester)
+                                AndroidKeyEvent.KEYCODE_DPAD_DOWN ->
+                                    tryRequestFocus(playFocusRequester)
+                                else -> false
+                            }
+                        } else {
+                            false
                         }
                     }
                     .tvFocusAppearance(
@@ -322,6 +359,14 @@ fun NowPlayingBar(
                                         interactionTick++
                                     }
                                 },
+                                onMoveLeft = if (tvLeftFocusRequester != null || tvFallbackTopFocusRequester != null) {
+                                    {
+                                        collapseVolume()
+                                        tryRequestFocus(tvLeftFocusRequester, tvUpFocusRequester, tvFallbackTopFocusRequester)
+                                    }
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
@@ -335,7 +380,29 @@ fun NowPlayingBar(
                             MuteSpeakerButton(
                                 isMuted = isMuted,
                                 speakerTint = speakerTint,
-                                onClick = toggleMute
+                                onClick = toggleMute,
+                                modifier = Modifier
+                                    .focusProperties {
+                                        if (playFocusRequester != null) {
+                                            down = playFocusRequester
+                                        }
+                                        if (tvLeftFocusRequester != null) {
+                                            left = tvLeftFocusRequester
+                                        }
+                                    }
+                                    .onKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown) {
+                                            when (event.nativeKeyEvent.keyCode) {
+                                                AndroidKeyEvent.KEYCODE_DPAD_LEFT ->
+                                                    tryRequestFocus(tvLeftFocusRequester, tvUpFocusRequester, tvFallbackTopFocusRequester)
+                                                AndroidKeyEvent.KEYCODE_DPAD_DOWN ->
+                                                    tryRequestFocus(playFocusRequester)
+                                                else -> false
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    }
                             )
                         }
                     }
@@ -362,6 +429,25 @@ fun NowPlayingBar(
                                 .focusRequester(playFocusRequester)
                                 .focusProperties {
                                     up = if (isVolumeExpanded) sliderFocusRequester else collapsedVolumeFocusRequester
+                                    if (tvLeftFocusRequester != null) {
+                                        left = tvLeftFocusRequester
+                                    }
+                                }
+                                .onKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        when (event.nativeKeyEvent.keyCode) {
+                                            AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                                                val upTarget = if (isVolumeExpanded) sliderFocusRequester else collapsedVolumeFocusRequester
+                                                tryRequestFocus(upTarget, tvUpFocusRequester, tvFallbackTopFocusRequester)
+                                            }
+                                            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                tryRequestFocus(tvLeftFocusRequester, tvUpFocusRequester, tvFallbackTopFocusRequester)
+                                            }
+                                            else -> false
+                                        }
+                                    } else {
+                                        false
+                                    }
                                 }
                         } else {
                             Modifier
@@ -557,12 +643,13 @@ private fun SpeakerIconGlyph(
 private fun MuteSpeakerButton(
     isMuted: Boolean,
     speakerTint: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(46.dp)
             .liquidGlassPressScale(interactionSource = interactionSource, pressedScale = 0.90f)
             .tvFocusAppearance(shape = CircleShape, cornerRadius = 23.dp, focusedScale = 1.06f)
@@ -657,9 +744,11 @@ private fun MinimalVerticalVolumeBar(
     onCollapse: () -> Unit,
     onTouchActive: (Boolean) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
+    onMoveLeft: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
     val isTvDevice = rememberIsTvDevice()
     var heightPx by remember { mutableIntStateOf(1) }
     var isDragging by remember { mutableStateOf(false) }
@@ -688,11 +777,37 @@ private fun MinimalVerticalVolumeBar(
         }
     }
 
+    val canvasPadYPx = with(density) { 8.dp.toPx() }
+    val thumbBaseW = with(density) { 22.dp.toPx() }
+    val thumbBaseH = with(density) { 14.dp.toPx() }
+
     Box(
         modifier = modifier
             .width(48.dp)
             .onFocusChanged { isSliderFocused = it.isFocused }
-            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.025f)
+            .tvFocusAppearance(
+                shape = CircleShape,
+                cornerRadius = 10.dp,
+                focusedScale = 1.18f,
+                customFocusBoundsProvider = { containerWidthPx, containerHeightPx ->
+                    val canvasHeight = (containerHeightPx - canvasPadYPx * 2f).coerceAtLeast(1f)
+                    val thumbW = thumbBaseW * thumbScale
+                    val thumbH = thumbBaseH * thumbScale
+                    val fraction = displayedVolume.coerceIn(0f, 1f)
+                    val centerYInCanvas = (canvasHeight * (1f - fraction)).coerceIn(
+                        thumbH * 0.5f,
+                        (canvasHeight - thumbH * 0.5f).coerceAtLeast(thumbH * 0.5f)
+                    )
+                    val centerY = canvasPadYPx + centerYInCanvas
+                    TvFocusRect(
+                        leftPx = (containerWidthPx - thumbW) * 0.5f,
+                        topPx = centerY - thumbH * 0.5f,
+                        widthPx = thumbW,
+                        heightPx = thumbH,
+                        cornerRadiusPx = thumbH * 0.5f
+                    )
+                }
+            )
             .onKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> {
@@ -719,7 +834,16 @@ private fun MinimalVerticalVolumeBar(
                             true
                         } else false
                     }
-                    AndroidKeyEvent.KEYCODE_BACK -> {
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (event.type == KeyEventType.KeyDown && onMoveLeft != null) {
+                            onMoveLeft()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    AndroidKeyEvent.KEYCODE_BACK,
+                    AndroidKeyEvent.KEYCODE_ESCAPE -> {
                         if (event.type == KeyEventType.KeyUp) {
                             onCollapse()
                         }
@@ -849,6 +973,7 @@ private fun MinimalHorizontalVolumeBar(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
+    val density = LocalDensity.current
     val isTvDevice = rememberIsTvDevice()
     var widthPx by remember { mutableIntStateOf(1) }
     var isDragging by remember { mutableStateOf(false) }
@@ -877,11 +1002,37 @@ private fun MinimalHorizontalVolumeBar(
         }
     }
 
+    val canvasPadXPx = with(density) { 10.dp.toPx() }
+    val thumbBaseW = with(density) { 22.dp.toPx() }
+    val thumbBaseH = with(density) { 14.dp.toPx() }
+
     Box(
         modifier = modifier
             .height(48.dp)
             .onFocusChanged { isSliderFocused = it.isFocused }
-            .tvFocusAppearance(shape = CircleShape, cornerRadius = 24.dp, focusedScale = 1.025f)
+            .tvFocusAppearance(
+                shape = CircleShape,
+                cornerRadius = 10.dp,
+                focusedScale = 1.18f,
+                customFocusBoundsProvider = { containerWidthPx, containerHeightPx ->
+                    val canvasWidth = (containerWidthPx - canvasPadXPx * 2f).coerceAtLeast(1f)
+                    val thumbW = thumbBaseW * thumbScale
+                    val thumbH = thumbBaseH * thumbScale
+                    val fraction = displayedVolume.coerceIn(0f, 1f)
+                    val centerXInCanvas = (canvasWidth * fraction).coerceIn(
+                        thumbW * 0.5f,
+                        (canvasWidth - thumbW * 0.5f).coerceAtLeast(thumbW * 0.5f)
+                    )
+                    val centerX = canvasPadXPx + centerXInCanvas
+                    TvFocusRect(
+                        leftPx = centerX - thumbW * 0.5f,
+                        topPx = (containerHeightPx - thumbH) * 0.5f,
+                        widthPx = thumbW,
+                        heightPx = thumbH,
+                        cornerRadiusPx = thumbH * 0.5f
+                    )
+                }
+            )
             .onKeyEvent { event ->
                 when (event.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {

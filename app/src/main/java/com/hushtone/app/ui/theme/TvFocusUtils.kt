@@ -4,6 +4,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -25,6 +26,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -38,6 +40,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
@@ -54,10 +62,7 @@ fun isAndroidTvDevice(context: Context): Boolean {
     if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
         return true
     }
-    val pm = context.packageManager
-    val hasLeanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    val hasTouch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
-    return hasLeanback && !hasTouch
+    return context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 }
 
 @Composable
@@ -68,13 +73,40 @@ fun rememberIsTvDevice(): Boolean {
 
 data class TvFocusTarget(
     val key: Any,
-    val leftInRootPx: Float,
-    val topInRootPx: Float,
+    val containerLeftInRootPx: Float,
+    val containerTopInRootPx: Float,
+    val containerWidthPx: Float,
+    val containerHeightPx: Float,
+    val cornerRadiusPx: Float,
+    val focusedScale: Float = 1f,
+    val ringColorOverride: Color? = null,
+    val customFocusBoundsProvider: ((containerWidthPx: Float, containerHeightPx: Float) -> TvFocusRect?)? = null
+)
+
+data class TvFocusRect(
+    val leftPx: Float,
+    val topPx: Float,
     val widthPx: Float,
     val heightPx: Float,
-    val cornerRadiusPx: Float,
-    val ringColorOverride: Color? = null
+    val cornerRadiusPx: Float? = null
 )
+
+private data class ResolvedTvFocusRect(
+    val leftPx: Float,
+    val topPx: Float,
+    val widthPx: Float,
+    val heightPx: Float,
+    val cornerRadiusPx: Float
+)
+
+private class FocusRenderSnapshot {
+    var hasDrawn: Boolean = false
+    var drawLeft: Float = 0f
+    var drawTop: Float = 0f
+    var drawWidth: Float = 0f
+    var drawHeight: Float = 0f
+    var drawCornerRadius: Float = 0f
+}
 
 @Stable
 class TvFocusHost {
@@ -85,12 +117,14 @@ class TvFocusHost {
         val current = activeTarget
         if (current == null ||
             current.key != target.key ||
-            kotlin.math.abs(current.leftInRootPx - target.leftInRootPx) > 0.5f ||
-            kotlin.math.abs(current.topInRootPx - target.topInRootPx) > 0.5f ||
-            kotlin.math.abs(current.widthPx - target.widthPx) > 0.5f ||
-            kotlin.math.abs(current.heightPx - target.heightPx) > 0.5f ||
+            kotlin.math.abs(current.containerLeftInRootPx - target.containerLeftInRootPx) > 0.5f ||
+            kotlin.math.abs(current.containerTopInRootPx - target.containerTopInRootPx) > 0.5f ||
+            kotlin.math.abs(current.containerWidthPx - target.containerWidthPx) > 0.5f ||
+            kotlin.math.abs(current.containerHeightPx - target.containerHeightPx) > 0.5f ||
             kotlin.math.abs(current.cornerRadiusPx - target.cornerRadiusPx) > 0.5f ||
-            current.ringColorOverride != target.ringColorOverride
+            kotlin.math.abs(current.focusedScale - target.focusedScale) > 0.005f ||
+            current.ringColorOverride != target.ringColorOverride ||
+            current.customFocusBoundsProvider !== target.customFocusBoundsProvider
         ) {
             activeTarget = target
         }
@@ -104,6 +138,47 @@ class TvFocusHost {
 }
 
 val LocalTvFocusHost = compositionLocalOf<TvFocusHost?> { null }
+val LocalTvFocusActive = compositionLocalOf<Boolean?> { null }
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
+
+private fun resolveTargetRectInOverlay(
+    target: TvFocusTarget,
+    hostOriginInRoot: Offset
+): ResolvedTvFocusRect? {
+    if (target.containerWidthPx <= 1f || target.containerHeightPx <= 1f) return null
+    val customRect = target.customFocusBoundsProvider?.invoke(
+        target.containerWidthPx,
+        target.containerHeightPx
+    )
+    val baseLeftInRoot = if (customRect != null) {
+        target.containerLeftInRootPx + customRect.leftPx
+    } else {
+        target.containerLeftInRootPx
+    }
+    val baseTopInRoot = if (customRect != null) {
+        target.containerTopInRootPx + customRect.topPx
+    } else {
+        target.containerTopInRootPx
+    }
+    val baseW = customRect?.widthPx ?: target.containerWidthPx
+    val baseH = customRect?.heightPx ?: target.containerHeightPx
+    val baseCornerR = customRect?.cornerRadiusPx ?: target.cornerRadiusPx
+    if (baseW <= 1f || baseH <= 1f) return null
+
+    val scaledW = baseW * target.focusedScale
+    val scaledH = baseH * target.focusedScale
+    val scaledLeft = (baseLeftInRoot - hostOriginInRoot.x) - (scaledW - baseW) * 0.5f
+    val scaledTop = (baseTopInRoot - hostOriginInRoot.y) - (scaledH - baseH) * 0.5f
+    return ResolvedTvFocusRect(
+        leftPx = scaledLeft,
+        topPx = scaledTop,
+        widthPx = scaledW,
+        heightPx = scaledH,
+        cornerRadiusPx = baseCornerR * target.focusedScale
+    )
+}
 
 /**
  * Top-level screen/overlay host rendering a single spring-gliding D-Pad focus frame across
@@ -121,58 +196,80 @@ fun TvFocusHostOverlay(
     val inputModeManager = LocalInputModeManager.current
     val host = remember { TvFocusHost() }
 
+    var dpadSessionActive by remember(isTvDevice) { mutableStateOf(isTvDevice) }
+    LaunchedEffect(inputModeManager.inputMode) {
+        if (inputModeManager.inputMode != InputMode.Touch) {
+            dpadSessionActive = true
+        }
+    }
+
     var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    val shouldDisplay = isActive && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+    val isDpadVisualActive = isTvDevice || dpadSessionActive || inputModeManager.inputMode != InputMode.Touch
+    val shouldDisplay = isActive && isDpadVisualActive
     val currentTarget = if (shouldDisplay) host.activeTarget else null
+    val currentKey = currentTarget?.key
 
     var hasActiveOrigin by remember { mutableStateOf(false) }
     var lastColorOverride by remember { mutableStateOf<Color?>(null) }
 
-    val focusX = remember { Animatable(0f) }
-    val focusY = remember { Animatable(0f) }
-    val focusW = remember { Animatable(0f) }
-    val focusH = remember { Animatable(0f) }
-    val focusCornerR = remember { Animatable(0f) }
+    var startLeft by remember { mutableFloatStateOf(0f) }
+    var startTop by remember { mutableFloatStateOf(0f) }
+    var startWidth by remember { mutableFloatStateOf(0f) }
+    var startHeight by remember { mutableFloatStateOf(0f) }
+    var startCornerRadius by remember { mutableFloatStateOf(0f) }
+    val transitionProgress = remember { Animatable(1f) }
     val focusAlpha = remember { Animatable(0f) }
+    val lastRendered = remember { FocusRenderSnapshot() }
 
-    LaunchedEffect(currentTarget, hostOriginInRoot, shouldDisplay) {
-        if (currentTarget == null || currentTarget.widthPx <= 1f || currentTarget.heightPx <= 1f) {
+    if (currentTarget != null) {
+        lastColorOverride = currentTarget.ringColorOverride
+    }
+
+    LaunchedEffect(currentKey, shouldDisplay) {
+        val target = host.activeTarget
+        val resolved = if (shouldDisplay && currentKey != null && target != null) {
+            resolveTargetRectInOverlay(target, hostOriginInRoot)
+        } else {
+            null
+        }
+        if (resolved == null) {
             // Brief grace window prevents snapping when focus moves between morphing states
             // (e.g., collapsed Volume button -> expanded Volume slider).
             if (shouldDisplay) {
                 delay(48L)
             }
             hasActiveOrigin = false
+            lastRendered.hasDrawn = false
             focusAlpha.animateTo(0f, animationSpec = tween(durationMillis = 150))
             return@LaunchedEffect
         }
 
-        val targetLeft = currentTarget.leftInRootPx - hostOriginInRoot.x
-        val targetTop = currentTarget.topInRootPx - hostOriginInRoot.y
-        lastColorOverride = currentTarget.ringColorOverride
-
-        if (!hasActiveOrigin) {
+        if (!hasActiveOrigin || !lastRendered.hasDrawn) {
             hasActiveOrigin = true
-            focusX.snapTo(targetLeft)
-            focusY.snapTo(targetTop)
-            focusW.snapTo(currentTarget.widthPx)
-            focusH.snapTo(currentTarget.heightPx)
-            focusCornerR.snapTo(currentTarget.cornerRadiusPx)
+            startLeft = resolved.leftPx
+            startTop = resolved.topPx
+            startWidth = resolved.widthPx
+            startHeight = resolved.heightPx
+            startCornerRadius = resolved.cornerRadiusPx
+            transitionProgress.snapTo(1f)
             focusAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)
             )
         } else {
-            val motionSpec = spring<Float>(
-                dampingRatio = 0.80f,
-                stiffness = Spring.StiffnessMediumLow
-            )
-            launch { focusX.animateTo(targetLeft, motionSpec) }
-            launch { focusY.animateTo(targetTop, motionSpec) }
-            launch { focusW.animateTo(currentTarget.widthPx, motionSpec) }
-            launch { focusH.animateTo(currentTarget.heightPx, motionSpec) }
-            launch { focusCornerR.animateTo(currentTarget.cornerRadiusPx, motionSpec) }
+            // Snapshot the exact visible frame as origin and glide along one unified vector so
+            // simultaneous scroll settlements never bend a diagonal move into an L-shaped arc.
+            startLeft = lastRendered.drawLeft
+            startTop = lastRendered.drawTop
+            startWidth = lastRendered.drawWidth
+            startHeight = lastRendered.drawHeight
+            startCornerRadius = lastRendered.drawCornerRadius
+            transitionProgress.snapTo(0f)
             launch { focusAlpha.animateTo(1f, tween(durationMillis = 120)) }
+            transitionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            )
         }
     }
 
@@ -195,36 +292,96 @@ fun TvFocusHostOverlay(
         label = "globalTvFocusGlowColor"
     )
 
-    CompositionLocalProvider(LocalTvFocusHost provides host) {
+    CompositionLocalProvider(
+        LocalTvFocusHost provides host,
+        LocalTvFocusActive provides isDpadVisualActive
+    ) {
         Box(
-            modifier = modifier.onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    hostOriginInRoot = coords.positionInRoot()
+            modifier = modifier
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown) {
+                        when (keyEvent.nativeKeyEvent.keyCode) {
+                            AndroidKeyEvent.KEYCODE_DPAD_UP,
+                            AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+                            AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                            AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+                            AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                            AndroidKeyEvent.KEYCODE_ENTER,
+                            AndroidKeyEvent.KEYCODE_NUMPAD_ENTER,
+                            AndroidKeyEvent.KEYCODE_TAB,
+                            AndroidKeyEvent.KEYCODE_PAGE_UP,
+                            AndroidKeyEvent.KEYCODE_PAGE_DOWN,
+                            AndroidKeyEvent.KEYCODE_MENU -> dpadSessionActive = true
+                        }
+                    }
+                    false
                 }
-            }
+                .pointerInput(isTvDevice) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (!isTvDevice && event.changes.any { it.pressed && it.type == PointerType.Touch }) {
+                                dpadSessionActive = false
+                            }
+                        }
+                    }
+                }
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        hostOriginInRoot = coords.positionInRoot()
+                    }
+                }
         ) {
             content()
 
             Canvas(modifier = Modifier.matchParentSize()) {
                 val fa = focusAlpha.value
-                if (fa > 0.01f && focusW.value > 1f && focusH.value > 1f) {
-                    val rPx = focusCornerR.value.coerceIn(
-                        0f,
-                        minOf(focusW.value, focusH.value) / 2f
-                    )
+                val liveTarget = if (shouldDisplay) host.activeTarget else null
+                val resolvedEnd = liveTarget?.let { resolveTargetRectInOverlay(it, hostOriginInRoot) }
+                val t = transitionProgress.value
+                val drawLeft: Float
+                val drawTop: Float
+                val drawW: Float
+                val drawH: Float
+                val drawCornerR: Float
+
+                if (resolvedEnd != null) {
+                    drawLeft = lerpFloat(startLeft, resolvedEnd.leftPx, t)
+                    drawTop = lerpFloat(startTop, resolvedEnd.topPx, t)
+                    drawW = lerpFloat(startWidth, resolvedEnd.widthPx, t)
+                    drawH = lerpFloat(startHeight, resolvedEnd.heightPx, t)
+                    drawCornerR = lerpFloat(startCornerRadius, resolvedEnd.cornerRadiusPx, t)
+                    lastRendered.hasDrawn = true
+                    lastRendered.drawLeft = drawLeft
+                    lastRendered.drawTop = drawTop
+                    lastRendered.drawWidth = drawW
+                    lastRendered.drawHeight = drawH
+                    lastRendered.drawCornerRadius = drawCornerR
+                } else if (lastRendered.hasDrawn) {
+                    drawLeft = lastRendered.drawLeft
+                    drawTop = lastRendered.drawTop
+                    drawW = lastRendered.drawWidth
+                    drawH = lastRendered.drawHeight
+                    drawCornerR = lastRendered.drawCornerRadius
+                } else {
+                    return@Canvas
+                }
+
+                if (fa > 0.01f && drawW > 1f && drawH > 1f) {
+                    val rPx = drawCornerR.coerceIn(0f, minOf(drawW, drawH) / 2f)
                     val outerPad = 3.dp.toPx()
 
                     drawRoundRect(
                         color = glowBaseColor.copy(alpha = glowBaseColor.alpha * fa),
-                        topLeft = Offset(focusX.value - outerPad, focusY.value - outerPad),
-                        size = Size(focusW.value + outerPad * 2f, focusH.value + outerPad * 2f),
+                        topLeft = Offset(drawLeft - outerPad, drawTop - outerPad),
+                        size = Size(drawW + outerPad * 2f, drawH + outerPad * 2f),
                         cornerRadius = CornerRadius(rPx + outerPad, rPx + outerPad),
                         style = Stroke(width = 4.dp.toPx())
                     )
                     drawRoundRect(
                         color = ringBaseColor.copy(alpha = ringBaseColor.alpha * fa),
-                        topLeft = Offset(focusX.value, focusY.value),
-                        size = Size(focusW.value, focusH.value),
+                        topLeft = Offset(drawLeft, drawTop),
+                        size = Size(drawW, drawH),
                         cornerRadius = CornerRadius(rPx, rPx),
                         style = Stroke(width = 2.2.dp.toPx())
                     )
@@ -239,6 +396,8 @@ fun TvFocusHostOverlay(
  * the element holds focus in non-touch (TV or keyboard/D-pad) navigation mode.
  * When a [LocalTvFocusHost] is active, delegates ring drawing to the unified screen-level overlay
  * so the focus frame glides smoothly across all menus and never gets clipped by glass capsules.
+ * Optionally accepts [customFocusBoundsProvider] so sliders can target their movable thumb
+ * rather than their full track container.
  * Place directly BEFORE `.clickable(...)` or `.focusable(...)`.
  */
 fun Modifier.tvFocusAppearance(
@@ -247,13 +406,15 @@ fun Modifier.tvFocusAppearance(
     focusedScale: Float = 1.035f,
     ringColorOverride: Color? = null,
     showRing: Boolean = true,
-    focusedOverride: Boolean? = null
+    focusedOverride: Boolean? = null,
+    customFocusBoundsProvider: ((containerWidthPx: Float, containerHeightPx: Float) -> TvFocusRect?)? = null
 ): Modifier = composed {
     val glass = LocalLiquidGlass.current
     val density = LocalDensity.current
     val isTvDevice = rememberIsTvDevice()
     val inputModeManager = LocalInputModeManager.current
     val focusHost = LocalTvFocusHost.current
+    val dpadVisualActive = LocalTvFocusActive.current ?: (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
     val focusKey = remember { Any() }
 
     var internalFocused by remember { mutableStateOf(false) }
@@ -264,29 +425,34 @@ fun Modifier.tvFocusAppearance(
     var layoutWidthPx by remember { mutableFloatStateOf(0f) }
     var layoutHeightPx by remember { mutableFloatStateOf(0f) }
 
-    val isFocusActive = effectiveFocused && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+    val isFocusActive = effectiveFocused && dpadVisualActive
     val shouldReportToHost = focusHost != null && isFocusActive && showRing
     val drawLocalRing = focusHost == null && showRing
 
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
+    val hasCustomBounds = customFocusBoundsProvider != null
+    val latestCustomBoundsProvider by rememberUpdatedState(customFocusBoundsProvider)
+    val stableBoundsReader = remember {
+        { widthPx: Float, heightPx: Float ->
+            latestCustomBoundsProvider?.invoke(widthPx, heightPx)
+        }
+    }
 
     fun publishToHostIfActive(focused: Boolean = effectiveFocused) {
         val host = focusHost ?: return
-        val focusActive = focused && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+        val focusActive = focused && dpadVisualActive
         if (focusActive && showRing && hasLayout && layoutWidthPx > 1f && layoutHeightPx > 1f) {
-            val scaledW = layoutWidthPx * focusedScale
-            val scaledH = layoutHeightPx * focusedScale
-            val scaledLeft = layoutLeftPx - (scaledW - layoutWidthPx) * 0.5f
-            val scaledTop = layoutTopPx - (scaledH - layoutHeightPx) * 0.5f
             host.updateTarget(
                 TvFocusTarget(
                     key = focusKey,
-                    leftInRootPx = scaledLeft,
-                    topInRootPx = scaledTop,
-                    widthPx = scaledW,
-                    heightPx = scaledH,
-                    cornerRadiusPx = cornerRadiusPx * focusedScale,
-                    ringColorOverride = ringColorOverride
+                    containerLeftInRootPx = layoutLeftPx,
+                    containerTopInRootPx = layoutTopPx,
+                    containerWidthPx = layoutWidthPx,
+                    containerHeightPx = layoutHeightPx,
+                    cornerRadiusPx = cornerRadiusPx,
+                    focusedScale = focusedScale,
+                    ringColorOverride = ringColorOverride,
+                    customFocusBoundsProvider = if (hasCustomBounds) stableBoundsReader else null
                 )
             )
         } else {
@@ -307,7 +473,7 @@ fun Modifier.tvFocusAppearance(
     }
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocusActive) focusedScale else 1f,
+        targetValue = if (isFocusActive && !hasCustomBounds) focusedScale else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.74f),
         label = "tvFocusScale"
     )
@@ -344,28 +510,40 @@ fun Modifier.tvFocusAppearance(
                 publishToHostIfActive()
             }
         }
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .then(
+            if (hasCustomBounds) {
+                Modifier
+            } else {
+                Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        )
         .then(
             if (drawLocalRing) {
                 Modifier.drawWithContent {
                     drawContent()
                     if (ringColor.alpha > 0.01f) {
-                        val rPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+                        val customRect = customFocusBoundsProvider?.invoke(size.width, size.height)
+                        val drawLeft = customRect?.leftPx ?: 0f
+                        val drawTop = customRect?.topPx ?: 0f
+                        val drawW = customRect?.widthPx ?: size.width
+                        val drawH = customRect?.heightPx ?: size.height
+                        val rPx = (customRect?.cornerRadiusPx ?: cornerRadius.toPx())
+                            .coerceAtMost(minOf(drawW, drawH) / 2f)
                         val outerPad = 3.dp.toPx()
                         drawRoundRect(
                             color = glowColor,
-                            topLeft = Offset(-outerPad, -outerPad),
-                            size = Size(size.width + outerPad * 2f, size.height + outerPad * 2f),
+                            topLeft = Offset(drawLeft - outerPad, drawTop - outerPad),
+                            size = Size(drawW + outerPad * 2f, drawH + outerPad * 2f),
                             cornerRadius = CornerRadius(rPx + outerPad, rPx + outerPad),
                             style = Stroke(width = 4.dp.toPx())
                         )
                         drawRoundRect(
                             color = ringColor,
-                            topLeft = Offset.Zero,
-                            size = size,
+                            topLeft = Offset(drawLeft, drawTop),
+                            size = Size(drawW, drawH),
                             cornerRadius = CornerRadius(rPx, rPx),
                             style = Stroke(width = 2.2.dp.toPx())
                         )
@@ -457,7 +635,8 @@ fun SlidingFocusOverlayContainer(
     val density = LocalDensity.current
     val isTvDevice = rememberIsTvDevice()
     val inputModeManager = LocalInputModeManager.current
-    val showFocus = showFocusRing && (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+    val dpadVisualActive = LocalTvFocusActive.current ?: (isTvDevice || inputModeManager.inputMode != InputMode.Touch)
+    val showFocus = showFocusRing && dpadVisualActive
 
     val activeFocusIndex = if (showFocus) controller.focusedIndex else null
     val focusBounds = activeFocusIndex?.let { controller.itemBounds[it] }

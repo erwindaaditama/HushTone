@@ -2,6 +2,18 @@
 
 All notable changes to **HushTone** are documented in this file.
 
+## [1.0.5] - 2026-12-18
+
+### Improved
+- **Dynamic Full-Right Countdown Timer Slider (Phone & TV)**: Active Sleep Timers now start at the far right with 5 proportional scale labels from `0` to the full duration and count down leftward, temporarily switching back to the `0–12h` scale while dragging or stepping before returning to countdown mode on release.
+- **Unified Sleep Timer Preview & Active Accent States**: Track fill and covered scale ticks now stay neutral gray alongside primary-contrast timer digits while scrubbing or waiting for Play, then transition together to the active noise accent color once counting.
+- **Real-Time Thumb-Locked TV D-Pad Focus**: Focused D-Pad highlights now track the movable capsule thumbs of the **Sleep Timer**, **Volume** (vertical and horizontal), and **11-Band GEQ** sliders in real time inside the overlay draw pass with zero lag, while keeping smooth band-to-band spring glides.
+- **Direct TV Timer Stepping & Diagonal PEQ Gliding**: Sleep Timer sliders on TV step directly with `Left/Right` (and jump straight to the slider when entering while `Off`), and D-Pad navigation from PEQ nodes (`LC`, `1–4`, `HC`) to `On / Bypass` glides smoothly along an unbroken straight diagonal vector.
+- **TV Equalizer Reset & Inline Edit Navigation**: Added press-and-hold `OK` to reset the active band to `0 dB` in both **PEQ** and **GEQ**, and kept focus rings visible while navigating `Hours / Minutes / Close` in inline timer editing.
+
+### Fixed
+- **Android TV Menu & Dock Focus Stability**: Fixed D-Pad focus getting stuck on `Volume` or `Play/Stop`, prevented focus loss during menu drawer open/close transitions, and automatically reopened the side **Menu** with focus on **User Guide** when backing out of the User Guide screen.
+
 ## [1.0.4] - 2026-12-17
 
 ### Improved

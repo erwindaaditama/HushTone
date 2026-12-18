@@ -102,6 +102,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun UserGuideScreen(
     onBack: () -> Unit,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalLiquidGlass.current
@@ -226,13 +227,14 @@ fun UserGuideScreen(
             }
     ) {
         TvFocusHostOverlay(
-            isActive = true,
+            isActive = isActive,
             modifier = Modifier.fillMaxSize()
         ) {
         // Layer 1: Clean tonal content cards recorded into GraphicsLayer so scrolling cards refract under floating capsules
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .focusProperties { canFocus = isActive }
                 .then(
                     if (backdropLayer != null) {
                         Modifier.drawWithContent {

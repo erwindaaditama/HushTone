@@ -1,6 +1,7 @@
 package com.hushtone.app.model
 
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 enum class NoiseType(
     val title: String,
@@ -162,6 +163,33 @@ fun sleepTimerPrevStopMs(currentDurationMs: Long): Long {
 
 fun matchingSleepTimerPresetMs(durationMs: Long): Long? =
     SLEEP_TIMER_PRESET_DURATIONS_MS.firstOrNull { it == durationMs }
+
+fun formatSleepTimerScaleMark(durationMs: Long): String {
+    if (durationMs <= 0L) return "0"
+    val totalSeconds = (durationMs / 1000.0).roundToLong().coerceIn(1L, SLEEP_TIMER_MAX_SECONDS)
+    val hours = totalSeconds / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
+    val seconds = totalSeconds % 60L
+
+    return when {
+        hours > 0L -> if (minutes == 0L) "${hours}h" else "${hours}h${minutes}m"
+        minutes > 0L -> if (seconds == 0L) "${minutes}m" else "${minutes}m${seconds}s"
+        else -> "${seconds}s"
+    }
+}
+
+fun buildSleepTimerCountdownScaleLabels(totalDurationMs: Long): List<Pair<Int, String>> {
+    val safeTotalMs = totalDurationMs.coerceIn(0L, SLEEP_TIMER_MAX_MS)
+    val majorStopIndices = listOf(0, 3, 6, 9, 12)
+    return majorStopIndices.map { stopIndex ->
+        val markMs = if (stopIndex == 0) {
+            0L
+        } else {
+            (safeTotalMs.toDouble() * (stopIndex / 12.0)).roundToLong()
+        }
+        stopIndex to formatSleepTimerScaleMark(markMs)
+    }
+}
 
 fun formatCompactSleepTimerDuration(durationMs: Long): String {
     if (durationMs <= 0L) return "Off"

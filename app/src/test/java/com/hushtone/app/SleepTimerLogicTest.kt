@@ -6,7 +6,9 @@ import com.hushtone.app.model.SLEEP_TIMER_PRESET_1H_MS
 import com.hushtone.app.model.SLEEP_TIMER_PRESET_2H_MS
 import com.hushtone.app.model.SLEEP_TIMER_PRESET_30M_MS
 import com.hushtone.app.model.SLEEP_TIMER_SLIDER_STOPS_MS
+import com.hushtone.app.model.buildSleepTimerCountdownScaleLabels
 import com.hushtone.app.model.formatCompactSleepTimerDuration
+import com.hushtone.app.model.formatSleepTimerScaleMark
 import com.hushtone.app.model.matchingSleepTimerPresetMs
 import com.hushtone.app.model.sleepTimerDurationToFraction
 import com.hushtone.app.model.sleepTimerFractionToStopIndex
@@ -72,5 +74,27 @@ class SleepTimerLogicTest {
 
         assertEquals(30L * 60_000L, sleepTimerNextStopMs(20L * 60_000L))
         assertEquals(15L * 60_000L, sleepTimerPrevStopMs(20L * 60_000L))
+    }
+
+    @Test
+    fun countdownScaleLabels_computeFiveProportionalMarksCorrectly() {
+        assertEquals("0", formatSleepTimerScaleMark(0L))
+        assertEquals("1m15s", formatSleepTimerScaleMark(75_000L))
+        assertEquals("15m", formatSleepTimerScaleMark(15L * 60_000L))
+        assertEquals("1h30m", formatSleepTimerScaleMark(90L * 60_000L))
+        assertEquals("12h", formatSleepTimerScaleMark(SLEEP_TIMER_MAX_MS))
+
+        assertEquals(
+            listOf(0 to "0", 3 to "15m", 6 to "30m", 9 to "45m", 12 to "1h"),
+            buildSleepTimerCountdownScaleLabels(SLEEP_TIMER_PRESET_1H_MS)
+        )
+        assertEquals(
+            listOf(0 to "0", 3 to "2m30s", 6 to "5m", 9 to "7m30s", 12 to "10m"),
+            buildSleepTimerCountdownScaleLabels(10L * 60_000L)
+        )
+        assertEquals(
+            listOf(0 to "0", 3 to "30m", 6 to "1h", 9 to "1h30m", 12 to "2h"),
+            buildSleepTimerCountdownScaleLabels(SLEEP_TIMER_PRESET_2H_MS)
+        )
     }
 }
