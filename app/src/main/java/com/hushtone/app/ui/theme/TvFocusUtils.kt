@@ -71,6 +71,14 @@ fun rememberIsTvDevice(): Boolean {
     return remember(context) { isAndroidTvDevice(context) }
 }
 
+@Stable
+class TvFocusContainerBounds {
+    var leftInRootPx by mutableFloatStateOf(0f)
+    var topInRootPx by mutableFloatStateOf(0f)
+    var widthPx by mutableFloatStateOf(0f)
+    var heightPx by mutableFloatStateOf(0f)
+}
+
 data class TvFocusTarget(
     val key: Any,
     val containerLeftInRootPx: Float,
@@ -80,7 +88,8 @@ data class TvFocusTarget(
     val cornerRadiusPx: Float,
     val focusedScale: Float = 1f,
     val ringColorOverride: Color? = null,
-    val customFocusBoundsProvider: ((containerWidthPx: Float, containerHeightPx: Float) -> TvFocusRect?)? = null
+    val customFocusBoundsProvider: ((containerWidthPx: Float, containerHeightPx: Float) -> TvFocusRect?)? = null,
+    val liveBounds: TvFocusContainerBounds? = null
 )
 
 data class TvFocusRect(
@@ -115,12 +124,20 @@ class TvFocusHost {
 
     fun updateTarget(target: TvFocusTarget) {
         val current = activeTarget
+        val sameLiveBounds = current != null &&
+            current.liveBounds != null &&
+            current.liveBounds === target.liveBounds
+        val scalarBoundsChanged = current == null ||
+            (!sameLiveBounds && (
+                kotlin.math.abs(current.containerLeftInRootPx - target.containerLeftInRootPx) > 0.5f ||
+                kotlin.math.abs(current.containerTopInRootPx - target.containerTopInRootPx) > 0.5f ||
+                kotlin.math.abs(current.containerWidthPx - target.containerWidthPx) > 0.5f ||
+                kotlin.math.abs(current.containerHeightPx - target.containerHeightPx) > 0.5f
+            ))
         if (current == null ||
             current.key != target.key ||
-            kotlin.math.abs(current.containerLeftInRootPx - target.containerLeftInRootPx) > 0.5f ||
-            kotlin.math.abs(current.containerTopInRootPx - target.containerTopInRootPx) > 0.5f ||
-            kotlin.math.abs(current.containerWidthPx - target.containerWidthPx) > 0.5f ||
-            kotlin.math.abs(current.containerHeightPx - target.containerHeightPx) > 0.5f ||
+            current.liveBounds !== target.liveBounds ||
+            scalarBoundsChanged ||
             kotlin.math.abs(current.cornerRadiusPx - target.cornerRadiusPx) > 0.5f ||
             kotlin.math.abs(current.focusedScale - target.focusedScale) > 0.005f ||
             current.ringColorOverride != target.ringColorOverride ||
@@ -147,23 +164,27 @@ private fun resolveTargetRectInOverlay(
     target: TvFocusTarget,
     hostOriginInRoot: Offset
 ): ResolvedTvFocusRect? {
-    if (target.containerWidthPx <= 1f || target.containerHeightPx <= 1f) return null
+    val containerLeft = target.liveBounds?.leftInRootPx ?: target.containerLeftInRootPx
+    val containerTop = target.liveBounds?.topInRootPx ?: target.containerTopInRootPx
+    val containerWidth = target.liveBounds?.widthPx ?: target.containerWidthPx
+    val containerHeight = target.liveBounds?.heightPx ?: target.containerHeightPx
+    if (containerWidth <= 1f || containerHeight <= 1f) return null
     val customRect = target.customFocusBoundsProvider?.invoke(
-        target.containerWidthPx,
-        target.containerHeightPx
+        containerWidth,
+        containerHeight
     )
     val baseLeftInRoot = if (customRect != null) {
-        target.containerLeftInRootPx + customRect.leftPx
+        containerLeft + customRect.leftPx
     } else {
-        target.containerLeftInRootPx
+        containerLeft
     }
     val baseTopInRoot = if (customRect != null) {
-        target.containerTopInRootPx + customRect.topPx
+        containerTop + customRect.topPx
     } else {
-        target.containerTopInRootPx
+        containerTop
     }
-    val baseW = customRect?.widthPx ?: target.containerWidthPx
-    val baseH = customRect?.heightPx ?: target.containerHeightPx
+    val baseW = customRect?.widthPx ?: containerWidth
+    val baseH = customRect?.heightPx ?: containerHeight
     val baseCornerR = customRect?.cornerRadiusPx ?: target.cornerRadiusPx
     if (baseW <= 1f || baseH <= 1f) return null
 
@@ -420,10 +441,7 @@ fun Modifier.tvFocusAppearance(
     var internalFocused by remember { mutableStateOf(false) }
     val effectiveFocused = focusedOverride ?: internalFocused
     var hasLayout by remember { mutableStateOf(false) }
-    var layoutLeftPx by remember { mutableFloatStateOf(0f) }
-    var layoutTopPx by remember { mutableFloatStateOf(0f) }
-    var layoutWidthPx by remember { mutableFloatStateOf(0f) }
-    var layoutHeightPx by remember { mutableFloatStateOf(0f) }
+    val containerBounds = remember { TvFocusContainerBounds() }
 
     val isFocusActive = effectiveFocused && dpadVisualActive
     val shouldReportToHost = focusHost != null && isFocusActive && showRing
@@ -441,18 +459,19 @@ fun Modifier.tvFocusAppearance(
     fun publishToHostIfActive(focused: Boolean = effectiveFocused) {
         val host = focusHost ?: return
         val focusActive = focused && dpadVisualActive
-        if (focusActive && showRing && hasLayout && layoutWidthPx > 1f && layoutHeightPx > 1f) {
+        if (focusActive && showRing && hasLayout && containerBounds.widthPx > 1f && containerBounds.heightPx > 1f) {
             host.updateTarget(
                 TvFocusTarget(
                     key = focusKey,
-                    containerLeftInRootPx = layoutLeftPx,
-                    containerTopInRootPx = layoutTopPx,
-                    containerWidthPx = layoutWidthPx,
-                    containerHeightPx = layoutHeightPx,
+                    containerLeftInRootPx = containerBounds.leftInRootPx,
+                    containerTopInRootPx = containerBounds.topInRootPx,
+                    containerWidthPx = containerBounds.widthPx,
+                    containerHeightPx = containerBounds.heightPx,
                     cornerRadiusPx = cornerRadiusPx,
                     focusedScale = focusedScale,
                     ringColorOverride = ringColorOverride,
-                    customFocusBoundsProvider = if (hasCustomBounds) stableBoundsReader else null
+                    customFocusBoundsProvider = if (hasCustomBounds) stableBoundsReader else null,
+                    liveBounds = containerBounds
                 )
             )
         } else {
@@ -501,12 +520,15 @@ fun Modifier.tvFocusAppearance(
         .onGloballyPositioned { coords ->
             if (!coords.isAttached) return@onGloballyPositioned
             val pos = coords.positionInRoot()
-            layoutLeftPx = pos.x
-            layoutTopPx = pos.y
-            layoutWidthPx = coords.size.width.toFloat()
-            layoutHeightPx = coords.size.height.toFloat()
+            val widthPx = coords.size.width.toFloat()
+            val heightPx = coords.size.height.toFloat()
+            containerBounds.leftInRootPx = pos.x
+            containerBounds.topInRootPx = pos.y
+            containerBounds.widthPx = widthPx
+            containerBounds.heightPx = heightPx
+            val wasFirstLayout = !hasLayout
             hasLayout = true
-            if (shouldReportToHost) {
+            if (shouldReportToHost && (wasFirstLayout || focusHost?.activeTarget?.key != focusKey)) {
                 publishToHostIfActive()
             }
         }

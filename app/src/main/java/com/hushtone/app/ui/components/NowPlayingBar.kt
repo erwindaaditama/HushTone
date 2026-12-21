@@ -4,7 +4,6 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -62,6 +61,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -98,6 +98,8 @@ import com.hushtone.app.ui.theme.TvFocusRect
 import com.hushtone.app.ui.theme.liquidGlassPressScale
 import com.hushtone.app.ui.theme.rememberIsTvDevice
 import com.hushtone.app.ui.theme.tvFocusAppearance
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -753,10 +755,32 @@ private fun MinimalVerticalVolumeBar(
     var heightPx by remember { mutableIntStateOf(1) }
     var isDragging by remember { mutableStateOf(false) }
     var isSliderFocused by remember { mutableStateOf(false) }
+    val latestVolume by rememberUpdatedState(volume.coerceIn(0f, 1f))
+    var currentVolume by remember { mutableFloatStateOf(volume.coerceIn(0f, 1f)) }
+    var pendingStepVolume by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(volume) {
+        val clamped = volume.coerceIn(0f, 1f)
+        val pending = pendingStepVolume
+        if (pending == null || abs(clamped - pending) < 0.005f) {
+            pendingStepVolume = null
+            currentVolume = clamped
+        }
+    }
+    LaunchedEffect(pendingStepVolume) {
+        if (pendingStepVolume != null) {
+            delay(180L)
+            pendingStepVolume = null
+            currentVolume = latestVolume
+        }
+    }
 
     val displayedVolume by animateFloatAsState(
-        targetValue = volume.coerceIn(0f, 1f),
-        animationSpec = if (isDragging) snap() else tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        targetValue = currentVolume,
+        animationSpec = if (isDragging) snap() else spring(
+            dampingRatio = 0.84f,
+            stiffness = Spring.StiffnessMedium
+        ),
         label = "verticalVolumeFillAnimation"
     )
     val thumbScale by animateFloatAsState(
@@ -813,7 +837,10 @@ private fun MinimalVerticalVolumeBar(
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> {
                         if (event.type == KeyEventType.KeyDown) {
                             isDragging = false
-                            val next = (volume + 0.05f).coerceIn(0f, 1f)
+                            val base = pendingStepVolume ?: currentVolume
+                            val next = ((base + 0.05f).coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+                            pendingStepVolume = next
+                            currentVolume = next
                             onVolumeChange(next, true)
                             true
                         } else false
@@ -821,7 +848,10 @@ private fun MinimalVerticalVolumeBar(
                     AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (event.type == KeyEventType.KeyDown) {
                             isDragging = false
-                            val next = (volume - 0.05f).coerceIn(0f, 1f)
+                            val base = pendingStepVolume ?: currentVolume
+                            val next = ((base - 0.05f).coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+                            pendingStepVolume = next
+                            currentVolume = next
                             onVolumeChange(next, true)
                             true
                         } else false
@@ -830,6 +860,7 @@ private fun MinimalVerticalVolumeBar(
                     AndroidKeyEvent.KEYCODE_ENTER,
                     AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         if (event.type == KeyEventType.KeyDown) {
+                            pendingStepVolume = null
                             onToggleMute()
                             true
                         } else false
@@ -870,8 +901,10 @@ private fun MinimalVerticalVolumeBar(
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     isDragging = false
+                    pendingStepVolume = null
                     onDraggingChanged(false)
                     val fraction = (1f - (offset.y / heightPx.toFloat())).coerceIn(0f, 1f)
+                    currentVolume = fraction
                     onVolumeChange(fraction, true)
                 }
             }
@@ -879,6 +912,7 @@ private fun MinimalVerticalVolumeBar(
                 detectVerticalDragGestures(
                     onDragStart = {
                         isDragging = true
+                        pendingStepVolume = null
                         onDraggingChanged(true)
                         onTouchActive(true)
                     },
@@ -895,6 +929,8 @@ private fun MinimalVerticalVolumeBar(
                     onVerticalDrag = { change, _ ->
                         change.consume()
                         val fraction = (1f - (change.position.y / heightPx.toFloat())).coerceIn(0f, 1f)
+                        pendingStepVolume = null
+                        currentVolume = fraction
                         onVolumeChange(fraction, false)
                     }
                 )
@@ -978,10 +1014,32 @@ private fun MinimalHorizontalVolumeBar(
     var widthPx by remember { mutableIntStateOf(1) }
     var isDragging by remember { mutableStateOf(false) }
     var isSliderFocused by remember { mutableStateOf(false) }
+    val latestVolume by rememberUpdatedState(volume.coerceIn(0f, 1f))
+    var currentVolume by remember { mutableFloatStateOf(volume.coerceIn(0f, 1f)) }
+    var pendingStepVolume by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(volume) {
+        val clamped = volume.coerceIn(0f, 1f)
+        val pending = pendingStepVolume
+        if (pending == null || abs(clamped - pending) < 0.005f) {
+            pendingStepVolume = null
+            currentVolume = clamped
+        }
+    }
+    LaunchedEffect(pendingStepVolume) {
+        if (pendingStepVolume != null) {
+            delay(180L)
+            pendingStepVolume = null
+            currentVolume = latestVolume
+        }
+    }
 
     val displayedVolume by animateFloatAsState(
-        targetValue = volume.coerceIn(0f, 1f),
-        animationSpec = if (isDragging) snap() else tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        targetValue = currentVolume,
+        animationSpec = if (isDragging) snap() else spring(
+            dampingRatio = 0.84f,
+            stiffness = Spring.StiffnessMedium
+        ),
         label = "volumeBarFillAnimation"
     )
     val thumbScale by animateFloatAsState(
@@ -1038,7 +1096,10 @@ private fun MinimalHorizontalVolumeBar(
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
                         if (event.type == KeyEventType.KeyDown) {
                             isDragging = false
-                            val next = (volume - 0.05f).coerceIn(0f, 1f)
+                            val base = pendingStepVolume ?: currentVolume
+                            val next = ((base - 0.05f).coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+                            pendingStepVolume = next
+                            currentVolume = next
                             onVolumeChange(next, true)
                             true
                         } else false
@@ -1046,7 +1107,10 @@ private fun MinimalHorizontalVolumeBar(
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                         if (event.type == KeyEventType.KeyDown) {
                             isDragging = false
-                            val next = (volume + 0.05f).coerceIn(0f, 1f)
+                            val base = pendingStepVolume ?: currentVolume
+                            val next = ((base + 0.05f).coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+                            pendingStepVolume = next
+                            currentVolume = next
                             onVolumeChange(next, true)
                             true
                         } else false
@@ -1055,6 +1119,7 @@ private fun MinimalHorizontalVolumeBar(
                     AndroidKeyEvent.KEYCODE_ENTER,
                     AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         if (event.type == KeyEventType.KeyDown) {
+                            pendingStepVolume = null
                             onToggleMute()
                             true
                         } else false
@@ -1086,8 +1151,10 @@ private fun MinimalHorizontalVolumeBar(
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     isDragging = false
+                    pendingStepVolume = null
                     onDraggingChanged(false)
                     val fraction = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                    currentVolume = fraction
                     onVolumeChange(fraction, true)
                 }
             }
@@ -1095,6 +1162,7 @@ private fun MinimalHorizontalVolumeBar(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         isDragging = true
+                        pendingStepVolume = null
                         onDraggingChanged(true)
                         onTouchActive(true)
                     },
@@ -1111,6 +1179,8 @@ private fun MinimalHorizontalVolumeBar(
                     onHorizontalDrag = { change, _ ->
                         change.consume()
                         val fraction = (change.position.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                        pendingStepVolume = null
+                        currentVolume = fraction
                         onVolumeChange(fraction, false)
                     }
                 )
